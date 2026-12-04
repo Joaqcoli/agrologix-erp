@@ -13,8 +13,10 @@
   A/B/C (condición IVA derivada: A→RI, B→CF, C→Monotributo); descripción ("FRUTAS Y VERDURAS"); "ya incluye IVA" solo
   si el cliente no lleva IVA. Si una emisión falla se corta ahí y el aviso dice cuántas salieron; lo emitido queda. Al
   terminar refresca CC, pendientes, facturas y pedidos y limpia la selección. Solo presentación + llamadas al endpoint
-  existente: no se tocó `invoicing.ts`. Verificar a mano: facturar 2–3 remitos de un cliente en los dos modos y revisar
-  el PDF de la factura única (lista de remitos en la descripción). Además, el 26/11 se regularizaron las 123 facturas A
+  existente: no se tocó `invoicing.ts`. Probado por Joaquín: OK. Bug viejo encontrado al probar: "Descargar Facturas"
+  y el envío de resumen por WhatsApp desde la CC armaban el PDF siempre detallado ("completo" fijo) ignorando el modo
+  guardado en la factura; ahora usan `invoice.detailMode` como Facturas y el pedido. Verificar a mano: bajar desde la CC
+  una factura agrupada y ver que salga agrupada; revisar el PDF de una factura única con varios remitos. Además, el 26/11 se regularizaron las 123 facturas A
   sin IVA con dos notas de débito A por período (una por mes) emitidas desde ARCA en línea (fuera del sistema); la
   revisión del resto de las facturas de oct–nov dio 2 facturas A con IVA sumado a clientes sin IVA pendientes de decisión.
   26-nov **Facturas A sin el IVA ("ya incluye IVA" en clientes con IVA)**. Diagnóstico: desde la tanda del 10/11, 123

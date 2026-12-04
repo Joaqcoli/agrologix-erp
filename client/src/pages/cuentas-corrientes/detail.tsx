@@ -1699,7 +1699,7 @@ export default function CCCustomerDetailPage({
     for (const inv of invs) {
       try {
         const res = await fetch(`/api/invoices/${inv.id}`, { credentials: "include" });
-        if (res.ok) { await generateInvoicePDF(await res.json(), "completo"); ok++; }
+        if (res.ok) { const det = await res.json(); await generateInvoicePDF(det, det?.invoice?.detailMode === "completo" ? "completo" : "agrupado"); ok++; }
       } catch { /* sigue con las demás */ }
     }
     const sinFactura = selectedOrderIds.size - invs.length;
@@ -1792,7 +1792,7 @@ export default function CCCustomerDetailPage({
       for (const inv of customerInvoices.filter((i) => selectedOrderIds.has(i.orderId))) {
         try {
           const res = await fetch(`/api/invoices/${inv.id}`, { credentials: "include" });
-          if (res.ok) await generateInvoicePDF(await res.json(), "completo");
+          if (res.ok) { const det = await res.json(); await generateInvoicePDF(det, det?.invoice?.detailMode === "completo" ? "completo" : "agrupado"); }
         } catch { /* skip if invoice fetch fails */ }
       }
       const msg = `Hola ${data?.customer?.name ?? ""}, te adjunto el resumen de cuenta y las facturas correspondientes.`;
