@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Plus, Trash2, FileText, Download, CheckCircle2, Building2, Pencil, Clock, ChevronRight, ChevronDown } from "lucide-react";
+import { ArrowLeft, Plus, Trash2, FileText, Download, CheckCircle2, Building2, Pencil, Clock, ChevronRight, ChevronDown, Receipt } from "lucide-react";
 import { useState, useRef, useMemo, useEffect, Fragment } from "react";
 import type { Payment, Withholding } from "@shared/schema";
 import { PAYMENT_METHODS } from "@shared/schema";
@@ -1363,6 +1363,16 @@ export default function CCCustomerDetailPage({
   const [expandedPaymentId, setExpandedPaymentId] = useState<number | null>(null);
   const [selectedSubsidiary, setSelectedSubsidiary] = useState<CCDetail["subsidiaries"] extends (infer T)[] ? T : never | null>(null);
   const [waDialog, setWaDialog] = useState(false);
+  // 04/12/2026: emitir facturas desde la CC para los pedidos seleccionados sin factura
+  const [facturarDialog, setFacturarDialog] = useState(false);
+  const [facturarForm, setFacturarForm] = useState<{
+    modo: "una_por_pedido" | "una_sola";
+    detailMode: "completo" | "agrupado";
+    type: "A" | "B" | "C";
+    description: string;
+    ivaIncluido: boolean;
+  }>({ modo: "una_por_pedido", detailMode: "agrupado", type: "A", description: "FRUTAS Y VERDURAS", ivaIncluido: false });
+  const [facturarProgreso, setFacturarProgreso] = useState<string | null>(null);
   const [waMessage, setWaMessage] = useState("");
   const [waSending, setWaSending] = useState(false);
   const [waOption, setWaOption] = useState<"cc" | "resumen">("cc");
@@ -1398,7 +1408,7 @@ export default function CCCustomerDetailPage({
   });
 
   // Fetch all invoices for this customer (needed for WA resumen flow)
-  const { data: customerInvoices = [] } = useQuery<{ id: number; orderId: number; invoiceNumber: string }[]>({
+  const { data: customerInvoices = [] } = useQuery<{ id: number; orderId: number; invoiceNumber: string; detailMode?: string | null }[]>({
     queryKey: ["/api/invoices", { customerId }],
     queryFn: async () => {
       const r = await fetch(`/api/invoices?customerId=${customerId}`, { credentials: "include" });
@@ -1581,6 +1591,73 @@ export default function CCCustomerDetailPage({
     () => customerInvoices.filter((inv) => selectedOrderIds.has(inv.orderId)).length,
     [customerInvoices, selectedOrderIds],
   );
+
+  // Pedidos seleccionados que todavía no tienen factura (ordenados por fecha, como selectedOrdersData)
+  const selectedSinFactura = useMemo(() => selectedOrdersData.filter((o) => !o.invoiceNumber), [selectedOrdersData]);
+
+  const abrirFacturar = () => {
+    // Pre-seleccionar el modo con el que se facturó por última vez a este cliente (la lista viene
+    // ordenada por fecha desc); si nunca se facturó → agrupado. Mismo criterio que el detalle del pedido.
+    const lastMode: "completo" | "agrupado" = customerInvoices[0]?.detailMode === "completo" ? "completo" : "agrupado";
+    setFacturarForm({ modo: selectedSinFactura.length > 1 ? "una_por_pedido" : "una_sola", detailMode: lastMode, type: "A", description: "FRUTAS Y VERDURAS", ivaIncluido: false });
+    setFacturarProgreso(null);
+    setFacturarDialog(true);
+  };
+
+  const errorTexto = (e: unknown): string => {
+    const raw = e instanceof Error ? e.message : String(e);
+    // apiRequest arma "400: {\"error\":\"...\"}" → mostrar solo el mensaje
+    const m = raw.match(/^\d{3}:\s*([\s\S]*)$/);
+    const body = m ? m[1] : raw;
+    try { const j = JSON.parse(body); if (j?.error) return String(j.error); } catch { /* texto plano */ }
+    return body;
+  };
+
+  const invalidarTrasFacturar = () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/customer", customerId] });
+    queryClient.invalidateQueries({ queryKey: ["/api/ar/pending-orders", customerId] });
+    queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+  };
+
+  const handleFacturar = async () => {
+    const pedidos = selectedSinFactura;
+    if (pedidos.length === 0) return;
+    const condicionIva = facturarForm.type === "A" ? 1 : facturarForm.type === "C" ? 6 : 5;
+    // Si el cliente lleva IVA sumado, "ya incluye IVA" no aplica (el servidor también lo rechaza).
+    const ivaIncluido = data?.customer?.hasIva ? false : facturarForm.ivaIncluido;
+    const base = { invoiceType: facturarForm.type, condicionIva, ivaIncluido, detailMode: facturarForm.detailMode, description: facturarForm.description };
+    let emitidas = 0;
+    try {
+      if (facturarForm.modo === "una_sola") {
+        setFacturarProgreso(`Emitiendo 1 factura por ${pedidos.length} pedidos…`);
+        const r = await apiRequest("POST", "/api/invoices/create", { ...base, orderIds: pedidos.map((o) => o.id) });
+        const inv = await r.json();
+        emitidas = 1;
+        toast({ title: "Factura emitida", description: `${inv.invoiceNumber ?? ""} · ${pedidos.length} pedidos` });
+      } else {
+        // Secuencial a propósito: ARCA numera correlativo y una emisión a la vez evita colisiones.
+        for (let i = 0; i < pedidos.length; i++) {
+          setFacturarProgreso(`Emitiendo factura ${i + 1} de ${pedidos.length} (${formatRemito(pedidos[i])})…`);
+          await apiRequest("POST", "/api/invoices/create", { ...base, orderId: pedidos[i].id });
+          emitidas++;
+        }
+        toast({ title: `${emitidas} factura${emitidas !== 1 ? "s" : ""} emitida${emitidas !== 1 ? "s" : ""}` });
+      }
+      setFacturarDialog(false);
+      deselectAll();
+    } catch (e) {
+      // Se corta en el primer error para que Joaquín vea qué pasó; lo ya emitido queda emitido.
+      toast({
+        title: emitidas > 0 ? `Se emitieron ${emitidas} y falló la siguiente` : "No se pudo emitir",
+        description: errorTexto(e),
+        variant: "destructive",
+      });
+    } finally {
+      setFacturarProgreso(null);
+      invalidarTrasFacturar();
+    }
+  };
 
   const handleDownloadResumen = async () => {
     if (!data || selectedOrdersData.length === 0) return;
@@ -1873,6 +1950,11 @@ export default function CCCustomerDetailPage({
           {selectedOrderIds.size > 0 && (
             <Button size="sm" variant="outline" onClick={handleDownloadFacturas} data-testid="button-download-facturas">
               <FileText className="mr-1 h-3.5 w-3.5" /> Descargar Facturas ({selectedInvoiceCount})
+            </Button>
+          )}
+          {selectedSinFactura.length > 0 && (
+            <Button size="sm" variant="outline" className="border-blue-400 text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950" onClick={abrirFacturar} data-testid="button-facturar-seleccionados">
+              <Receipt className="mr-1 h-3.5 w-3.5" /> Facturar ({selectedSinFactura.length})
             </Button>
           )}
           {selectedOrderIds.size > 0 && (
@@ -2345,6 +2427,85 @@ export default function CCCustomerDetailPage({
       />
 
       {/* WhatsApp dialog */}
+      {/* Emitir facturas de los pedidos seleccionados sin factura */}
+      <Dialog open={facturarDialog} onOpenChange={(o) => { if (!facturarProgreso) setFacturarDialog(o); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Facturar pedidos seleccionados</DialogTitle>
+            <DialogDescription>
+              {selectedSinFactura.length} pedido{selectedSinFactura.length !== 1 ? "s" : ""} sin factura
+              {" · "}${selectedSinFactura.reduce((a, o) => a + o.total, 0).toLocaleString("es-AR", { minimumFractionDigits: 2 })}
+              {data?.customer?.hasIva ? " + IVA" : ""}. Se emiten por ARCA a nombre de {data?.customer?.name}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 mt-2">
+            <div className="space-y-1.5">
+              <Label>¿Cómo facturar?</Label>
+              <div className="flex flex-col gap-1.5">
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input type="radio" name="facturarModo" checked={facturarForm.modo === "una_por_pedido"}
+                    disabled={selectedSinFactura.length < 2}
+                    onChange={() => setFacturarForm({ ...facturarForm, modo: "una_por_pedido" })} />
+                  Una factura por pedido{selectedSinFactura.length > 1 ? ` (${selectedSinFactura.length} facturas)` : ""}
+                </label>
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input type="radio" name="facturarModo" checked={facturarForm.modo === "una_sola"}
+                    onChange={() => setFacturarForm({ ...facturarForm, modo: "una_sola" })} />
+                  Una sola factura con todos los pedidos
+                </label>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Detalle</Label>
+              <div className="flex gap-4">
+                <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+                  <input type="radio" name="facturarDetalle" checked={facturarForm.detailMode === "agrupado"}
+                    onChange={() => setFacturarForm({ ...facturarForm, detailMode: "agrupado" })} />
+                  Agrupado (Frutas / Huevos)
+                </label>
+                <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+                  <input type="radio" name="facturarDetalle" checked={facturarForm.detailMode === "completo"}
+                    onChange={() => setFacturarForm({ ...facturarForm, detailMode: "completo" })} />
+                  Detallado
+                </label>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Tipo de factura</Label>
+              <Select value={facturarForm.type} onValueChange={(v) => setFacturarForm({ ...facturarForm, type: v as "A" | "B" | "C" })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="A">Factura A — Responsable Inscripto</SelectItem>
+                  <SelectItem value="B">Factura B — Consumidor Final</SelectItem>
+                  <SelectItem value="C">Factura C — Monotributista</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Descripción</Label>
+              <Textarea rows={2} value={facturarForm.description} onChange={(e) => setFacturarForm({ ...facturarForm, description: e.target.value })} />
+              {facturarForm.modo === "una_sola" && selectedSinFactura.length > 1 && (
+                <p className="text-xs text-muted-foreground">Se agrega automáticamente la lista de remitos incluidos.</p>
+              )}
+            </div>
+            {!data?.customer?.hasIva && (
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input type="checkbox" checked={facturarForm.ivaIncluido} onChange={(e) => setFacturarForm({ ...facturarForm, ivaIncluido: e.target.checked })} />
+                El total del remito ya incluye IVA
+              </label>
+            )}
+            {facturarProgreso && <p className="text-sm text-blue-700 dark:text-blue-300">{facturarProgreso}</p>}
+          </div>
+          <DialogFooter className="mt-4">
+            <Button variant="outline" onClick={() => setFacturarDialog(false)} disabled={!!facturarProgreso}>Cancelar</Button>
+            <Button onClick={handleFacturar} disabled={!!facturarProgreso || selectedSinFactura.length === 0}>
+              <Receipt className="mr-2 h-4 w-4" />
+              {facturarProgreso ? "Emitiendo…" : facturarForm.modo === "una_sola" || selectedSinFactura.length === 1 ? "Emitir factura" : `Emitir ${selectedSinFactura.length} facturas`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={waDialog} onOpenChange={setWaDialog}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

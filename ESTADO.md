@@ -2,9 +2,21 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-11-26 (IVA por pedido; casilla "ya incluye IVA" bloqueada en pedidos con IVA; 123 facturas A a corregir).
+> Última actualización: 2026-12-04 (botón "Facturar (N)" en la cuenta corriente: una factura por pedido o una sola con todos, agrupado o detallado).
 
 ## Último trabajo (sep–oct 2026)
+  04-dic **Facturar desde la cuenta corriente** (pedido de Joaquín). En el detalle de la CC, al seleccionar pedidos sin
+  factura aparece "Facturar (N)" (cuenta solo los seleccionados sin factura; los ya facturados se ignoran). El diálogo
+  pregunta: una factura por pedido (se emiten en orden de fecha, una a la vez: ARCA numera correlativo) o una sola factura
+  con todos los pedidos (`orderIds`: ya existía en `POST /api/invoices/create`, el servidor exige mismo cliente facturado y
+  agrega "Remitos …" a la descripción); agrupado o detallado (precarga el modo de la última factura del cliente); tipo
+  A/B/C (condición IVA derivada: A→RI, B→CF, C→Monotributo); descripción ("FRUTAS Y VERDURAS"); "ya incluye IVA" solo
+  si el cliente no lleva IVA. Si una emisión falla se corta ahí y el aviso dice cuántas salieron; lo emitido queda. Al
+  terminar refresca CC, pendientes, facturas y pedidos y limpia la selección. Solo presentación + llamadas al endpoint
+  existente: no se tocó `invoicing.ts`. Verificar a mano: facturar 2–3 remitos de un cliente en los dos modos y revisar
+  el PDF de la factura única (lista de remitos en la descripción). Además, el 26/11 se regularizaron las 123 facturas A
+  sin IVA con dos notas de débito A por período (una por mes) emitidas desde ARCA en línea (fuera del sistema); la
+  revisión del resto de las facturas de oct–nov dio 2 facturas A con IVA sumado a clientes sin IVA pendientes de decisión.
   26-nov **Facturas A sin el IVA ("ya incluye IVA" en clientes con IVA)**. Diagnóstico: desde la tanda del 10/11, 123
   facturas A de un cliente padre con IVA sumado se emitieron con la casilla "El total del remito ya incluye IVA" marcada
   → el total facturado quedó igual al neto del remito (le falta el IVA, ~$6,9M en total). Los pedidos están bien; la CC y
