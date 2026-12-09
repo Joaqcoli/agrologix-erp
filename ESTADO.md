@@ -18,8 +18,12 @@
   cargado" / "✓ Ya registrado". Al cargar un pago a mano (CC cliente `POST /api/payments` salvo retención/diferencia,
   CC proveedor `POST /api/ap/payments`) el servidor contesta 409 con las coincidencias y la pantalla pide confirmación
   ("¿Es OTRO pago distinto?"); con `force: true` se carga igual. Decisión de Joaquín: los duplicados históricos
-  detectados NO se tocan. Pendiente inmediato: vincular en bloque los movimientos MP pendientes que coinciden con pagos
-  ya cargados (script en scratchpad, criterio estricto: importe exacto, ±5 días, nombre coincidente, 1 a 1).
+  detectados NO se tocan. Vinculación en bloque hecha (09/12, solo setea movement_ref, no toca la CC): 49 cobros MP de
+  clientes y 214 pagos MP a proveedores que ya estaban cargados a mano (importe exacto, ±5 días, mismo nombre, 1 a 1);
+  quedaron sin vincular 50 cobros y 193 pagos cuyo nombre en MP no coincide con el tercero (se resuelven desde Bancos
+  con "Es este pago: vincular" o "Pago ya registrado"); las 648 "Extracción de efectivo" de MP no se vinculan a nada.
+  Galicia: 46 cobros "pendiente" sin cruzar (mismo botón nuevo). Usuario "Verif admin" (id 31) queda inactivo, se usa
+  para verificar por API con contraseña al azar por corrida.
   Verificar a mano: abrir en Bancos un cobro MP de un cliente que ya tiene el pago cargado → tiene que aparecer la
   caja roja; cargar a mano un pago igual a uno de la semana → tiene que preguntar.
   04-dic **Facturar desde la cuenta corriente** (pedido de Joaquín). En el detalle de la CC, al seleccionar pedidos sin
