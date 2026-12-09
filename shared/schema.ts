@@ -518,6 +518,7 @@ export const payments = pgTable("payments", {
   method: text("method").notNull().default("EFECTIVO"),
   notes: text("notes"),
   orderId: integer("order_id").references(() => orders.id),
+  movementRef: text("movement_ref"),  // id del movimiento de banco que originó/vinculó el cobro (anti-duplicado) — 09/12/2026
   createdBy: integer("created_by").references(() => users.id),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
 });

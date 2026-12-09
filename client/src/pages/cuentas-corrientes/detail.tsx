@@ -762,6 +762,23 @@ function PaymentModal({
     ? Math.round((selectedTotal - (parseFloat(amount || "0") || 0) - (isNaN(retAmt) ? 0 : retAmt)) * 100) / 100
     : 0;
 
+  // Anti-duplicado (09/12/2026): si el servidor contesta 409 (ya hay un pago igual en ±7 días), pedir confirmación
+  const postPagoConfirmando = async (body: Record<string, unknown>) => {
+    try {
+      return await apiRequest("POST", "/api/payments", body);
+    } catch (e: any) {
+      const msg = String(e?.message ?? "");
+      if (!msg.startsWith("409")) throw e;
+      let lista = "";
+      try {
+        const j = JSON.parse(msg.slice(msg.indexOf("{")));
+        lista = (j.coincidencias ?? []).map((c: any) => `• ${String(c.date).slice(0, 10).split("-").reverse().join("/")} $${Math.round(parseFloat(c.amount)).toLocaleString("es-AR")} ${c.method}${c.userName ? ` (por ${c.userName})` : ""}${c.detalle ? ` → ${c.detalle}` : ""}`).join("\n");
+      } catch { /* sin detalle */ }
+      if (!window.confirm(`Ya hay un pago de este cliente por el mismo importe:\n${lista}\n\n¿Es OTRO pago distinto y querés cargarlo igual?`)) throw new Error("Cancelado: no se cargó el pago.");
+      return await apiRequest("POST", "/api/payments", { ...body, force: true });
+    }
+  };
+
   const mutation = useMutation({
     mutationFn: async () => {
       const efectivoCuenta = cuentas?.find((c: any) => c.tipo === "efectivo");
@@ -772,14 +789,14 @@ function PaymentModal({
       if (lines.length === 1) {
         // Pago de un solo método → camino simple (legacy), idéntico a antes
         const l = lines[0];
-        await apiRequest("POST", "/api/payments", {
+        await postPagoConfirmando({
           customerId, date, amount, method: l.method, notes: notes || null, orderIds: selectedOrderIds,
           cuentaId: (l.method === "EFECTIVO" || l.method === "TRANSFERENCIA") ? resolveCuenta(l) : null,
           cheques: l.method === "CHEQUE" ? [{ monto: parseFloat(amount), fechaCobro: l.fechaCobro, numero: l.numero.trim() || undefined }] : undefined,
         });
       } else {
         // Pago compuesto → líneas mezcladas
-        await apiRequest("POST", "/api/payments", {
+        await postPagoConfirmando({
           customerId, date, amount, notes: notes || null, orderIds: selectedOrderIds,
           lines: lines.map(l => ({
             method: l.method,

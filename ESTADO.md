@@ -2,9 +2,26 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-04 (botón "Facturar (N)" en la cuenta corriente: una factura por pedido o una sola con todos, agrupado o detallado).
+> Última actualización: 2026-12-09 (anti-duplicado de pagos: aviso + "vincular" en Bancos, candado por movimiento, aviso al cargar a mano).
 
 ## Último trabajo (sep–oct 2026)
+  09-dic **Pagos duplicados en CC (clientes y proveedores)**. Diagnóstico en `docs/AUDITORIA-PAGOS-DUPLICADOS.md`:
+  el mismo dinero entraba por dos puertas (a mano desde la CC o "pago automático" de una compra, y después desde
+  Bancos) porque el pago a mano no quedaba vinculado al movimiento de banco y Bancos lo seguía mostrando pendiente;
+  en cobros MP de clientes ni siquiera existía "Pago ya registrado". Hecho: `payments.movement_ref` (como
+  proveedores) + candado: el mismo movimiento no se aplica dos veces a un cliente (409). `GET /api/bank/coincidencias`
+  (pagos a mano del mismo tercero, mismo importe, ±7 días; clientes incluye padre/sedes) → en los diálogos de asignar
+  de Bancos (cliente y proveedor) aparece una caja roja con esos pagos y el botón "Es este pago: vincular"
+  (`POST /api/bank/vincular-pago`: setea movement_ref en el pago existente, no crea pago ni toca la CC; Galicia →
+  asignacion_cc='asignado'). "Pago ya registrado (no toca CC)" ahora también para cobros MP
+  (`POST /api/bank/cobro/ya-registrado`, tabla `bank_cobro_registrado`). Badges en Bancos: "✓ vinculado a pago
+  cargado" / "✓ Ya registrado". Al cargar un pago a mano (CC cliente `POST /api/payments` salvo retención/diferencia,
+  CC proveedor `POST /api/ap/payments`) el servidor contesta 409 con las coincidencias y la pantalla pide confirmación
+  ("¿Es OTRO pago distinto?"); con `force: true` se carga igual. Decisión de Joaquín: los duplicados históricos
+  detectados NO se tocan. Pendiente inmediato: vincular en bloque los movimientos MP pendientes que coinciden con pagos
+  ya cargados (script en scratchpad, criterio estricto: importe exacto, ±5 días, nombre coincidente, 1 a 1).
+  Verificar a mano: abrir en Bancos un cobro MP de un cliente que ya tiene el pago cargado → tiene que aparecer la
+  caja roja; cargar a mano un pago igual a uno de la semana → tiene que preguntar.
   04-dic **Facturar desde la cuenta corriente** (pedido de Joaquín). En el detalle de la CC, al seleccionar pedidos sin
   factura aparece "Facturar (N)" (cuenta solo los seleccionados sin factura; los ya facturados se ignoran). El diálogo
   pregunta: una factura por pedido (se emiten en orden de fecha, una a la vez: ARCA numera correlativo) o una sola factura

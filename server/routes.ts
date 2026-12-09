@@ -1969,6 +1969,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       // Tomar snapshot del estado pendiente ANTES de crear el pago para calcular
       // montos exactos por remito sin interferencia del nuevo pago en el pool FIFO.
+      // Anti-duplicado (09/12/2026): si ya hay un pago a mano del mismo cliente por el mismo importe en ±7 días,
+      // avisar (409 + coincidencias) salvo que el usuario confirme con force=true. Retención/diferencia no se controlan.
+      if (req.body.force !== true && !["RETENCION", "DIFERENCIA"].includes(String(data.method))) {
+        const coincidencias = await storage.getCoincidenciasPago({ tipo: "cliente", entityId: data.customerId, amount: parseFloat(String(data.amount)), date: String(data.date).slice(0, 10) });
+        if (coincidencias.length > 0) return res.status(409).json({ error: "Ya existe un pago igual", coincidencias });
+      }
+
       const pendingSnapshot = await storage.getPendingOrdersForCustomer(data.customerId);
 
       const payment = await storage.createPayment(data, req.session.userId!);
@@ -2294,6 +2301,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         const chs = await storage.getCheques();
         const ch = (chs as any[]).find((c) => c.id === chequeInfo0.chequeCarteraId);
         if (ch) data.notes = `Cheque ${ch.contraparte} endosado${ch.numero ? ` Nº${ch.numero}` : ""}`;
+      }
+      // Anti-duplicado (09/12/2026): mismo proveedor, mismo importe, ±7 días → 409 salvo force=true.
+      if (req.body.force !== true) {
+        const coincidencias = await storage.getCoincidenciasPago({ tipo: "proveedor", entityId: data.supplierId, amount: parseFloat(String(data.amount)), date: String(data.date).slice(0, 10) });
+        if (coincidencias.length > 0) return res.status(409).json({ error: "Ya existe un pago igual", coincidencias });
       }
       const payment = await storage.createSupplierPayment(data, req.session.userId!);
       // Imputar a las compras elegidas (purchaseIds[]) o FIFO sobre todas si no se eligió ninguna.
@@ -4098,6 +4110,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         new Date(b.date_created ?? 0).getTime() - new Date(a.date_created ?? 0).getTime()
       );
 
+      // Cobros de clientes (09/12/2026): vinculado a un pago cargado a mano (payments.movement_ref) o
+      // marcado "ya registrado" (bank_cobro_registrado) → dejan de figurar pendientes sin crear otro pago.
+      try {
+        const linkedCobros = await storage.getLinkedCobroRefs();
+        const cobroRegistrados = await storage.getCobroRegistrados();
+        for (const m of allMovements) {
+          m.yaVinculadoCobro = linkedCobros.has(String(m.id));
+          m.yaRegistradoCobro = cobroRegistrados.has(String(m.id));
+        }
+      } catch (_) {}
+
       // Pago a proveedor: marcar movimientos categorizados "Pago a proveedor" (egresos) pendientes de
       // aplicar a CC — espejo del lado Galicia. yaAplicado = supplier_payment con ese movement_ref;
       // yaRegistrado = marcado a mano (tabla bank_prov_registrado). Corre sobre allMovements (live + XLSX)
@@ -4349,6 +4372,34 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         notes, links, userId: req.session.userId!, galiciaId, loadCuit,
       });
       return res.json(result);
+    } catch (e: any) { return res.status(/no se duplica/.test(e.message ?? "") ? 409 : 500).json({ error: e.message }); }
+  });
+
+  // ── Anti-duplicado de pagos (09/12/2026) ──────────────────────────────────────
+  // Pagos cargados a mano que coinciden con un movimiento (mismo tercero, mismo importe, ±7 días).
+  app.get("/api/bank/coincidencias", requireAuth, async (req, res) => {
+    try {
+      const q = req.query as Record<string, string | undefined>;
+      const tipo = q.tipo === "proveedor" ? "proveedor" : "cliente";
+      const entityId = Number(q.entityId); const amount = Number(q.amount);
+      if (!entityId || !(amount > 0)) return res.json([]);
+      return res.json(await storage.getCoincidenciasPago({ tipo, entityId, amount, date: String(q.date ?? "").slice(0, 10), dias: q.dias ? Number(q.dias) : 7 }));
+    } catch (e: any) { return res.status(500).json({ error: e.message }); }
+  });
+  // Vincular el movimiento a un pago ya cargado a mano (no crea pago, no toca la CC).
+  app.post("/api/bank/vincular-pago", requireAuth, async (req, res) => {
+    try {
+      const { tipo, paymentId, movementId, galiciaId } = req.body as { tipo?: string; paymentId?: number; movementId?: string; galiciaId?: string };
+      if (!movementId || !paymentId) return res.status(400).json({ error: "movementId y paymentId requeridos" });
+      return res.json(await storage.vincularPagoMovimiento({ tipo: tipo === "proveedor" ? "proveedor" : "cliente", paymentId: Number(paymentId), movementId: String(movementId), galiciaId }));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  // "Pago ya registrado" para cobros de clientes, MP o Galicia (NO toca la CC).
+  app.post("/api/bank/cobro/ya-registrado", requireAuth, async (req, res) => {
+    try {
+      const { id } = req.body as { id?: string };
+      if (!id) return res.status(400).json({ error: "id requerido" });
+      return res.json(await storage.marcarCobroYaRegistrado(String(id)));
     } catch (e: any) { return res.status(500).json({ error: e.message }); }
   });
 

@@ -394,6 +394,9 @@ export async function runMigrations() {
   try { await db.execute(sql`ALTER TABLE supplier_payments ADD COLUMN IF NOT EXISTS movement_ref TEXT`); } catch {}
   // Movimientos de banco (MP) marcados como "pago a proveedor ya registrado" (los de Galicia usan asignacion_cc)
   try { await db.execute(sql`CREATE TABLE IF NOT EXISTS bank_prov_registrado (movement_id TEXT PRIMARY KEY, created_at TIMESTAMP NOT NULL DEFAULT now())`); } catch {}
+  // 09/12/2026 anti-duplicado de cobros: vínculo payment → movimiento de banco, y cobros MP marcados "ya registrado"
+  try { await db.execute(sql`ALTER TABLE payments ADD COLUMN IF NOT EXISTS movement_ref TEXT`); } catch {}
+  try { await db.execute(sql`CREATE TABLE IF NOT EXISTS bank_cobro_registrado (movement_id TEXT PRIMARY KEY, created_at TIMESTAMP NOT NULL DEFAULT now())`); } catch {}
 
   // Imputación pago→compra: el usuario elige a qué compras imputar un pago (espejo de payment_order_links).
   // onDelete cascade: borrar un supplier_payment revierte sus imputaciones automáticamente.

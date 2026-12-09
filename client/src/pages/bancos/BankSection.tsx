@@ -112,6 +112,9 @@ export type MpMovement = {
   esPagoProvPend?: boolean;
   yaAplicadoProv?: boolean;
   yaRegistradoProv?: boolean;
+  // cobro de cliente vinculado a un pago cargado a mano / marcado "ya registrado" (09/12/2026)
+  yaVinculadoCobro?: boolean;
+  yaRegistradoCobro?: boolean;
   suggestedSupplierId?: number | null;
   suggestedSupplierName?: string | null;
 };

@@ -7831,6 +7831,8 @@ export const storage = {
   }): Promise<{ paymentId: number; bankLinks: any[]; cuitLoaded: boolean }> {
     const totalAmount = data.links.reduce((s, l) => s + l.montoAplicado, 0);
     const isGalicia = !!data.galiciaId;
+    // Anti-duplicado (09/12/2026): el mismo movimiento no se aplica dos veces a un cliente (espejo de proveedores).
+    if (await this.movimientoYaAplicadoCliente(data.movementId)) throw new Error("Este movimiento ya fue aplicado o vinculado a un cliente (no se duplica).");
     return await db.transaction(async (tx) => {
       // 1. Crear registro de pago en payments (actualiza CC automáticamente vía cálculo dinámico)
       const [payment] = await tx.insert(payments).values({
@@ -7839,6 +7841,7 @@ export const storage = {
         amount: String(totalAmount.toFixed(2)),
         method: "TRANSFERENCIA" as any,
         notes: data.notes ?? `${isGalicia ? "Cobro Galicia" : "Pago MP"} — movimiento ${data.movementId}`,
+        movementRef: data.movementId,
         createdBy: data.userId,
       }).returning();
 
@@ -7874,6 +7877,79 @@ export const storage = {
 
       return { paymentId: payment.id, bankLinks, cuitLoaded };
     });
+  },
+
+  // ─── Anti-duplicado de pagos (09/12/2026) ─────────────────────────────────
+  // Pagos cargados a mano (sin movement_ref) del mismo tercero, mismo importe (±$1) y fecha a ±dias.
+  // Para clientes incluye padre y sedes (la CC se unifica en el padre).
+  async getCoincidenciasPago(p: { tipo: "cliente" | "proveedor"; entityId: number; amount: number; date: string; dias?: number }): Promise<any[]> {
+    const dias = p.dias ?? 7;
+    if (!(p.amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(p.date)) return [];
+    if (p.tipo === "cliente") {
+      const rows = await db.execute(drizzleSql`
+        SELECT p.id, p.date, p.amount::numeric AS amount, p.method, p.notes, c.name AS "entityName", u.name AS "userName",
+               (SELECT string_agg('VA-' || o.remito_num::text, ', ' ORDER BY o.remito_num) FROM payment_order_links l JOIN orders o ON o.id = l.order_id WHERE l.payment_id = p.id) AS detalle
+        FROM payments p JOIN customers c ON c.id = p.customer_id LEFT JOIN users u ON u.id = p.created_by
+        WHERE p.movement_ref IS NULL AND p.method NOT IN ('RETENCION', 'DIFERENCIA')
+          AND p.customer_id IN (SELECT id FROM customers WHERE id = ${p.entityId} OR parent_customer_id = ${p.entityId}
+                                UNION SELECT parent_customer_id FROM customers WHERE id = ${p.entityId} AND parent_customer_id IS NOT NULL)
+          AND abs(p.amount::numeric - ${p.amount}) < 1
+          AND abs(p.date::date - ${p.date}::date) <= ${dias}
+        ORDER BY abs(p.date::date - ${p.date}::date), p.id DESC LIMIT 5`);
+      return rows.rows as any[];
+    }
+    const rows = await db.execute(drizzleSql`
+      SELECT p.id, p.date, p.amount::numeric AS amount, p.method, p.notes, s.name AS "entityName", u.name AS "userName",
+             (SELECT string_agg(pu.folio, ', ' ORDER BY pu.folio) FROM supplier_payment_purchase_links l JOIN purchases pu ON pu.id = l.purchase_id WHERE l.supplier_payment_id = p.id) AS detalle
+      FROM supplier_payments p JOIN suppliers s ON s.id = p.supplier_id LEFT JOIN users u ON u.id = p.created_by
+      WHERE p.movement_ref IS NULL AND p.supplier_id = ${p.entityId}
+        AND abs(p.amount::numeric - ${p.amount}) < 1
+        AND abs(p.date::date - ${p.date}::date) <= ${dias}
+      ORDER BY abs(p.date::date - ${p.date}::date), p.id DESC LIMIT 5`);
+    return rows.rows as any[];
+  },
+
+  // ¿Este movimiento ya está aplicado (bank_payment_links) o vinculado (payments.movement_ref) a un cliente?
+  async movimientoYaAplicadoCliente(movementId: string): Promise<boolean> {
+    const r = await db.execute(drizzleSql`
+      SELECT 1 FROM payments WHERE movement_ref = ${movementId}
+      UNION ALL SELECT 1 FROM bank_payment_links WHERE movement_id = ${movementId} LIMIT 1`);
+    return r.rows.length > 0;
+  },
+
+  // Vincular un movimiento de banco a un pago YA cargado a mano: no crea pago ni toca la CC; el
+  // movimiento deja de figurar pendiente en Bancos y queda la trazabilidad (movement_ref).
+  async vincularPagoMovimiento(p: { tipo: "cliente" | "proveedor"; paymentId: number; movementId: string; galiciaId?: string }): Promise<{ ok: true }> {
+    const ya = p.tipo === "cliente"
+      ? await this.movimientoYaAplicadoCliente(p.movementId)
+      : ((await db.execute(drizzleSql`SELECT 1 FROM supplier_payments WHERE movement_ref = ${p.movementId} LIMIT 1`)).rows.length > 0);
+    if (ya) throw new Error("Este movimiento ya está aplicado o vinculado a otro pago.");
+    const upd = p.tipo === "cliente"
+      ? await db.execute(drizzleSql`UPDATE payments SET movement_ref = ${p.movementId} WHERE id = ${p.paymentId} AND movement_ref IS NULL RETURNING id`)
+      : await db.execute(drizzleSql`UPDATE supplier_payments SET movement_ref = ${p.movementId} WHERE id = ${p.paymentId} AND movement_ref IS NULL RETURNING id`);
+    if (!upd.rows.length) throw new Error(`El pago #${p.paymentId} no existe o ya está vinculado a otro movimiento.`);
+    if (p.galiciaId) await db.execute(drizzleSql`UPDATE galicia_movements SET asignacion_cc = 'asignado' WHERE id = ${p.galiciaId}`);
+    return { ok: true };
+  },
+
+  // "Pago ya registrado" para cobros de clientes, MP o Galicia: NO toca la CC, deja de figurar pendiente.
+  async marcarCobroYaRegistrado(movementId: string): Promise<{ ok: boolean }> {
+    if (movementId.startsWith("galicia:")) {
+      await db.execute(drizzleSql`UPDATE galicia_movements SET asignacion_cc = 'ya_registrado' WHERE id = ${movementId}`);
+    } else {
+      await db.execute(drizzleSql`INSERT INTO bank_cobro_registrado (movement_id) VALUES (${movementId}) ON CONFLICT (movement_id) DO NOTHING`);
+    }
+    return { ok: true };
+  },
+  async getLinkedCobroRefs(): Promise<Set<string>> {
+    const rows = (await db.execute(drizzleSql`SELECT movement_ref FROM payments WHERE movement_ref IS NOT NULL`)).rows as any[];
+    return new Set(rows.map(r => String(r.movement_ref)));
+  },
+  async getCobroRegistrados(): Promise<Set<string>> {
+    try {
+      const rows = (await db.execute(drizzleSql`SELECT movement_id FROM bank_cobro_registrado`)).rows as any[];
+      return new Set(rows.map(r => String(r.movement_id)));
+    } catch { return new Set(); }
   },
 
   // Marca un cobro de Galicia como "ya registrado" a mano → NO toca la CC, deja de figurar pendiente.

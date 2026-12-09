@@ -415,15 +415,60 @@ export default function BancosPage() {
     onError: (e: Error) => setApplyPayError(e.message),
   });
 
-  // Paso 4: marcar un cobro de Galicia como "ya registrado" a mano (NO toca CC)
+  // Marcar un cobro (MP o Galicia) como "ya registrado" a mano (NO toca CC) — 09/12/2026: también MP
   const galiciaYaRegistradoMut = useMutation({
-    mutationFn: (id: string) => apiRequest("POST", "/api/galicia/cobro/ya-registrado", { id }).then(r => r.json()),
+    mutationFn: (id: string) => apiRequest("POST", "/api/bank/cobro/ya-registrado", { id }).then(r => r.json()),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/galicia/movements"] });
+      qc.invalidateQueries({ queryKey: ["/api/mp/movements"] });
       setApplyPayOpen(false); setApplyPayMov(null); setApplyAmounts(new Map()); setApplyPayError(null);
     },
     onError: (e: Error) => setApplyPayError(e.message),
   });
+
+  // Anti-duplicado (09/12/2026): pagos ya cargados a mano que coinciden con el movimiento abierto
+  type Coincidencia = { id: number; date: string; amount: string; method: string; notes: string | null; entityName: string; userName: string | null; detalle: string | null };
+  const { data: cobroCoincidencias = [] } = useQuery<Coincidencia[]>({
+    queryKey: ["/api/bank/coincidencias", "cliente", applyPayMov?.id, applyPayMov?.entityId],
+    queryFn: () => fetch(`/api/bank/coincidencias?tipo=cliente&entityId=${applyPayMov!.entityId}&amount=${applyPayMov!.grossAmount ?? 0}&date=${String(applyPayMov!.date_created ?? "").slice(0, 10)}`, { credentials: "include" }).then(r => r.json()),
+    enabled: applyPayOpen && !!applyPayMov?.entityId,
+  });
+  const { data: provCoincidencias = [] } = useQuery<Coincidencia[]>({
+    queryKey: ["/api/bank/coincidencias", "proveedor", provApplyMov?.id, provSupplierId],
+    queryFn: () => fetch(`/api/bank/coincidencias?tipo=proveedor&entityId=${provSupplierId}&amount=${provApplyMov!.grossAmount ?? 0}&date=${String(provApplyMov!.date_created ?? "").slice(0, 10)}`, { credentials: "include" }).then(r => r.json()),
+    enabled: provApplyOpen && !!provApplyMov && provSupplierId != null,
+  });
+  // Vincular el movimiento al pago existente: no crea pago, no toca la CC, el movimiento deja de estar pendiente
+  const vincularMut = useMutation({
+    mutationFn: (data: { tipo: "cliente" | "proveedor"; paymentId: number; movementId: string; galiciaId?: string }) =>
+      apiRequest("POST", "/api/bank/vincular-pago", data).then(r => r.json()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/galicia/movements"] });
+      qc.invalidateQueries({ queryKey: ["/api/mp/movements"] });
+      setApplyPayOpen(false); setApplyPayMov(null); setApplyAmounts(new Map()); setApplyPayError(null);
+      setProvApplyOpen(false); setProvApplyMov(null); setProvSupplierId(null); setProvSearch(""); setProvError(null); setProvSelected(new Set());
+    },
+    onError: (e: Error) => { setApplyPayError(e.message); setProvError(e.message); },
+  });
+  const coincidenciasBox = (items: Coincidencia[], tipo: "cliente" | "proveedor", movementId: string, galiciaId?: string) => items.length === 0 ? null : (
+    <div className="rounded-lg border-2 border-red-400 bg-red-50 dark:bg-red-950/30 px-3 py-2.5 space-y-2">
+      <p className="text-xs font-semibold text-red-700 dark:text-red-300">
+        Ojo: {tipo === "cliente" ? "este cliente" : "este proveedor"} ya tiene un pago cargado a mano por el mismo importe. Si es este mismo movimiento, vinculalo en vez de aplicarlo de nuevo (no toca la CC).
+      </p>
+      {items.map(c => (
+        <div key={c.id} className="flex items-center justify-between gap-2 text-xs bg-white dark:bg-background rounded border px-2 py-1.5">
+          <div className="min-w-0">
+            <p className="font-medium">{fmtDateLong(c.date)} · {fmt(parseFloat(c.amount))} · {c.method}{c.userName ? ` · por ${c.userName}` : ""}</p>
+            <p className="text-muted-foreground truncate">{[c.detalle, c.notes].filter(Boolean).join(" · ") || `pago #${c.id}`}</p>
+          </div>
+          <Button size="sm" variant="outline" className="border-red-400 text-red-700 hover:bg-red-100 flex-shrink-0 h-7 text-[11px]" disabled={vincularMut.isPending}
+            onClick={() => vincularMut.mutate({ tipo, paymentId: c.id, movementId, galiciaId })}>
+            {vincularMut.isPending ? "Vinculando…" : "Es este pago: vincular"}
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
 
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const syncReportMut = useMutation({
@@ -586,6 +631,10 @@ export default function BancosPage() {
       {!m.isOutgoing && m.contactType === "cliente" && m.entityId && (
         (m.bankPaymentLinks && m.bankPaymentLinks.length > 0) ? (
           <span className="text-[10px] bg-green-100 text-green-700 rounded px-1.5 py-0.5 font-medium">✓ {fmtBankLinks(m.bankPaymentLinks)}</span>
+        ) : m.yaVinculadoCobro ? (
+          <span className="text-[10px] bg-green-100 text-green-700 rounded px-1.5 py-0.5 font-medium">✓ vinculado a pago cargado</span>
+        ) : m.yaRegistradoCobro ? (
+          <span className="text-[10px] bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 rounded px-1.5 py-0.5 font-medium">✓ Ya registrado</span>
         ) : (
           <button
             onClick={() => { setApplyPayMov(m); setApplyAmounts(new Map()); setApplyPayOpen(true); }}
@@ -653,6 +702,12 @@ export default function BancosPage() {
               className="text-[11px] text-blue-600 hover:text-blue-800 font-medium border border-blue-200 rounded px-1.5 py-0.5 leading-tight hover:bg-blue-50 transition-colors flex-shrink-0"
             >Identificar cliente</button>
           )
+        )}
+        {!m.isOutgoing && m.asignacionCc === "asignado" && !(m.bankPaymentLinks && m.bankPaymentLinks.length > 0) && (
+          <span className="text-[10px] bg-green-100 text-green-700 rounded px-1.5 py-0.5 font-medium">✓ vinculado a pago cargado</span>
+        )}
+        {!m.isOutgoing && m.asignacionCc === "ya_registrado" && (
+          <span className="text-[10px] bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 rounded px-1.5 py-0.5 font-medium">✓ Ya registrado</span>
         )}
         {/* Asignación de pagos a proveedor: aplicar a la CC del proveedor */}
         {m.yaAplicadoProv && (
@@ -1085,6 +1140,8 @@ export default function BancosPage() {
                   <p className="text-lg font-bold text-green-700">+{fmt(gross)}</p>
                 </div>
 
+                {coincidenciasBox(cobroCoincidencias, "cliente", String(applyPayMov.id), applyPayMov.source === "galicia" ? String(applyPayMov.id) : undefined)}
+
                 <div>
                   <p className="text-sm font-medium mb-2">Pedidos con saldo pendiente</p>
                   {pendingOrdersLoading ? (
@@ -1178,24 +1235,20 @@ export default function BancosPage() {
 
               {applyPayError && (<p className="text-sm text-destructive bg-destructive/10 rounded px-3 py-2">{applyPayError}</p>)}
 
-              {/* Galicia: aviso de que esto baja la CC del cliente */}
-              {applyPayMov.source === "galicia" && (
-                <p className="text-xs text-muted-foreground bg-muted/40 border rounded px-3 py-2">
-                  Al confirmar se registra el cobro de <b>{applyPayMov.displayName}</b> y <b>baja su cuenta corriente</b> por el monto asignado. Si ya lo registraste a mano, usá "Pago ya registrado" (no toca la CC).
-                </p>
-              )}
+              {/* Aviso de que esto baja la CC del cliente (MP y Galicia) */}
+              <p className="text-xs text-muted-foreground bg-muted/40 border rounded px-3 py-2">
+                Al confirmar se registra el cobro de <b>{applyPayMov.displayName}</b> y <b>baja su cuenta corriente</b> por el monto asignado. Si ya lo registraste a mano, usá "Pago ya registrado" (no toca la CC).
+              </p>
 
               <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-                {applyPayMov.source === "galicia" && (
-                  <Button
-                    variant="outline"
-                    className="border-amber-300 text-amber-700 hover:bg-amber-50 sm:mr-auto"
-                    disabled={galiciaYaRegistradoMut.isPending}
-                    onClick={() => galiciaYaRegistradoMut.mutate(String(applyPayMov.id))}
-                  >
-                    {galiciaYaRegistradoMut.isPending ? "Marcando…" : "Pago ya registrado (no toca CC)"}
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  className="border-amber-300 text-amber-700 hover:bg-amber-50 sm:mr-auto"
+                  disabled={galiciaYaRegistradoMut.isPending}
+                  onClick={() => galiciaYaRegistradoMut.mutate(String(applyPayMov.id))}
+                >
+                  {galiciaYaRegistradoMut.isPending ? "Marcando…" : "Pago ya registrado (no toca CC)"}
+                </Button>
                 <div className="flex gap-2 sm:ml-auto">
                   <Button variant="outline" onClick={() => { setApplyPayOpen(false); setApplyPayMov(null); setApplyAmounts(new Map()); setApplyPayError(null); }}>Cancelar</Button>
                   <Button onClick={handleConfirm} disabled={!canConfirm || applySubmitting}>
@@ -1304,6 +1357,8 @@ export default function BancosPage() {
                     CC de <b>{provPreview.supplierName?.trim()}</b>: <b>{fmt(provPreview.saldoAntes)}</b> → <b className="text-green-700">{fmt(provPreview.saldoDespues)}</b> (baja {fmt(gross)})
                   </div>
                 )}
+
+                {provSupplierId != null && provApplyMov && coincidenciasBox(provCoincidencias, "proveedor", String(provApplyMov.id), provApplyMov.source === "galicia" ? String(provApplyMov.id) : undefined)}
 
                 {/* Compras pendientes con checkbox — dos secciones, como clientes */}
                 {provSupplierId != null && (

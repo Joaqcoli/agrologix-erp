@@ -227,9 +227,26 @@ function PaymentModal({
     .filter((p) => selectedPurchaseIds.includes(p.id))
     .reduce((s, p) => s + parseFloat(p.total), 0);
 
+  // Anti-duplicado (09/12/2026): si el servidor contesta 409 (ya hay un pago igual en ±7 días), pedir confirmación
+  const postPagoConfirmando = async (body: Record<string, unknown>) => {
+    try {
+      return await apiRequest("POST", "/api/ap/payments", body);
+    } catch (e: any) {
+      const msg = String(e?.message ?? "");
+      if (!msg.startsWith("409")) throw e;
+      let lista = "";
+      try {
+        const j = JSON.parse(msg.slice(msg.indexOf("{")));
+        lista = (j.coincidencias ?? []).map((c: any) => `• ${String(c.date).slice(0, 10).split("-").reverse().join("/")} $${Math.round(parseFloat(c.amount)).toLocaleString("es-AR")} ${c.method}${c.userName ? ` (por ${c.userName})` : ""}${c.detalle ? ` → ${c.detalle}` : ""}`).join("\n");
+      } catch { /* sin detalle */ }
+      if (!window.confirm(`Ya hay un pago a este proveedor por el mismo importe:\n${lista}\n\n¿Es OTRO pago distinto y querés cargarlo igual?`)) throw new Error("Cancelado: no se cargó el pago.");
+      return await apiRequest("POST", "/api/ap/payments", { ...body, force: true });
+    }
+  };
+
   const mutation = useMutation({
     mutationFn: () =>
-      apiRequest("POST", "/api/ap/payments", {
+      postPagoConfirmando({
         supplierId,
         date,
         amount,
