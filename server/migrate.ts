@@ -397,6 +397,10 @@ export async function runMigrations() {
   // 09/12/2026 anti-duplicado de cobros: vínculo payment → movimiento de banco, y cobros MP marcados "ya registrado"
   try { await db.execute(sql`ALTER TABLE payments ADD COLUMN IF NOT EXISTS movement_ref TEXT`); } catch {}
   try { await db.execute(sql`CREATE TABLE IF NOT EXISTS bank_cobro_registrado (movement_id TEXT PRIMARY KEY, created_at TIMESTAMP NOT NULL DEFAULT now())`); } catch {}
+  // 15/12/2026 notas de débito / crédito en la CC de clientes (comprobantes emitidos fuera del sistema).
+  // ND suma a la CC, NC resta. Se cobran por vínculo explícito pago → nota (no entran en el FIFO).
+  try { await db.execute(sql`CREATE TABLE IF NOT EXISTS cc_notas (id SERIAL PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), tipo TEXT NOT NULL, fecha TEXT NOT NULL, numero TEXT NOT NULL, concepto TEXT, total NUMERIC(14,2) NOT NULL, created_by INTEGER, created_at TIMESTAMP NOT NULL DEFAULT now())`); } catch {}
+  try { await db.execute(sql`CREATE TABLE IF NOT EXISTS payment_nota_links (id SERIAL PRIMARY KEY, payment_id INTEGER NOT NULL REFERENCES payments(id) ON DELETE CASCADE, nota_id INTEGER NOT NULL REFERENCES cc_notas(id) ON DELETE CASCADE, amount_applied NUMERIC(14,2) NOT NULL, UNIQUE (payment_id, nota_id))`); } catch {}
 
   // Imputación pago→compra: el usuario elige a qué compras imputar un pago (espejo de payment_order_links).
   // onDelete cascade: borrar un supplier_payment revierte sus imputaciones automáticamente.

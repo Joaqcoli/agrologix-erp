@@ -69,7 +69,8 @@ export async function cobranzasDeGrupos(rootIds: number[]): Promise<{ orders: Or
 
   const [payRows, ordRows] = await Promise.all([
     db.execute(sql`
-      SELECT p.id, p.customer_id AS "customerId", p.date, p.amount::numeric AS amount, p.method,
+      SELECT p.id, p.customer_id AS "customerId", p.date, p.method,
+        p.amount::numeric - COALESCE((SELECT SUM(pnl.amount_applied::numeric) FROM payment_nota_links pnl WHERE pnl.payment_id = p.id), 0) AS amount,
         STRING_AGG(CAST(pol.order_id AS text), ',' ORDER BY o.order_date, o.id) FILTER (WHERE pol.order_id IS NOT NULL) AS linked_ids,
         STRING_AGG(COALESCE(pol.amount_applied::text, 'N'), ',' ORDER BY o.order_date, o.id) FILTER (WHERE pol.order_id IS NOT NULL) AS amounts_applied
       FROM payments p

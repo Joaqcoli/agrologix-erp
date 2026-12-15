@@ -298,6 +298,10 @@ type CCDetail = {
 };
 
 type PendingOrder = { id: number; folio: string; remitoNum: number | null; total: string; paidAmount: string; orderDate: string; invoiceNumber?: string | null; customerId?: number };
+// 15/12/2026: nota de débito (suma en la CC) o de crédito (resta). pendiente: ND positivo, NC negativo (a favor).
+type NotaCC = { id: number; customerId: number; customerName: string; tipo: "ND" | "NC"; fecha: string; numero: string; concepto: string | null; total: number; aplicado: number; pendiente: number };
+const notaLabel = (n: NotaCC) => `${n.tipo} ${n.numero}`;
+const fmtFechaCorta2 = (d: string) => new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 
 function formatRemito(order: { remitoNum?: number | null; folio?: string | null }): string {
   if (order.remitoNum != null) return `VA-${String(order.remitoNum).padStart(6, "0")}`;
@@ -685,17 +689,23 @@ function PaymentModal({
   open,
   onClose,
   pendingOrders,
+  notas = [],
 }: {
   customerId: number;
   open: boolean;
   onClose: () => void;
   pendingOrders: PendingOrder[];
+  notas?: NotaCC[];
 }) {
   const { toast } = useToast();
   const [date, setDate] = useState(today());
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
+  // Notas de débito/crédito con saldo, elegibles como un remito más (NC resta: es crédito del cliente)
+  const notasPendientes = notas.filter((n) => Math.abs(n.pendiente) >= 1);
+  const [selectedNotaIds, setSelectedNotaIds] = useState<number[]>([]);
+  const toggleNota = (id: number) => setSelectedNotaIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const [retentionAmount, setRetentionAmount] = useState("");
   const [retentionType, setRetentionType] = useState("IIBB");
   // Diferencia chica para que el pago cierre contra las facturas (no mueve caja):
@@ -751,7 +761,8 @@ function PaymentModal({
   // Sum of remaining balances for selected orders (for amount hint)
   const selectedTotal = pendingOrders
     .filter((o) => selectedOrderIds.includes(o.id))
-    .reduce((s, o) => s + orderRemaining(o), 0);
+    .reduce((s, o) => s + orderRemaining(o), 0)
+    + notasPendientes.filter((n) => selectedNotaIds.includes(n.id)).reduce((s, n) => s + n.pendiente, 0);
 
   const retAmt = parseFloat(retentionAmount || "0");
   const diffAmt = parseFloat(diffAmount || "0"); // puede ser negativa (sobró plata)
@@ -790,14 +801,14 @@ function PaymentModal({
         // Pago de un solo método → camino simple (legacy), idéntico a antes
         const l = lines[0];
         await postPagoConfirmando({
-          customerId, date, amount, method: l.method, notes: notes || null, orderIds: selectedOrderIds,
+          customerId, date, amount, method: l.method, notes: notes || null, orderIds: selectedOrderIds, notaIds: selectedNotaIds,
           cuentaId: (l.method === "EFECTIVO" || l.method === "TRANSFERENCIA") ? resolveCuenta(l) : null,
           cheques: l.method === "CHEQUE" ? [{ monto: parseFloat(amount), fechaCobro: l.fechaCobro, numero: l.numero.trim() || undefined }] : undefined,
         });
       } else {
         // Pago compuesto → líneas mezcladas
         await postPagoConfirmando({
-          customerId, date, amount, notes: notes || null, orderIds: selectedOrderIds,
+          customerId, date, amount, notes: notes || null, orderIds: selectedOrderIds, notaIds: selectedNotaIds,
           lines: lines.map(l => ({
             method: l.method,
             monto: parseFloat(l.monto),
@@ -835,9 +846,10 @@ function PaymentModal({
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/customer", customerId] });
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/summary"] });
       queryClient.invalidateQueries({ queryKey: ["/api/ar/pending-orders", customerId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ar/notas", customerId] });
       queryClient.invalidateQueries({ queryKey: ["/api/caja/cuentas"] });
       toast({ title: "Pago registrado" });
-      setAmount(""); setNotes(""); setSelectedOrderIds([]);
+      setAmount(""); setNotes(""); setSelectedOrderIds([]); setSelectedNotaIds([]);
       setRetentionAmount(""); setRetentionType("IIBB"); setDiffAmount("");
       setLines([{ method: "EFECTIVO", monto: "", numero: "", fechaCobro: "", cuentaId: null }]);
       onClose();
@@ -955,13 +967,28 @@ function PaymentModal({
                 <span className="text-[10px] text-muted-foreground italic">se aplica automático del más viejo</span>
               ) : null}
             </div>
-            {pendingOrders.length === 0 ? (
+            {pendingOrders.length === 0 && notasPendientes.length === 0 ? (
               <p className="text-xs text-muted-foreground py-2 text-center border rounded-md">
                 Sin pedidos pendientes
               </p>
             ) : (
               <ScrollArea className="h-48 rounded-md border bg-muted/20 p-2">
                 <div className="space-y-1">
+                  {notasPendientes.map((n) => {
+                    const checked = selectedNotaIds.includes(n.id);
+                    const esNC = n.tipo === "NC";
+                    return (
+                      <label key={`nota-${n.id}`} className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors ${checked ? "bg-primary/10 text-primary" : "hover:bg-muted/50"}`} data-testid={`check-nota-${n.id}`}>
+                        <Checkbox checked={checked} onCheckedChange={() => toggleNota(n.id)} className="shrink-0" />
+                        <span className="text-[10px] text-muted-foreground shrink-0 w-10">{fmtFechaCorta2(n.fecha).slice(0, 5)}</span>
+                        <span className={`text-xs font-mono font-medium shrink-0 ${esNC ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400"}`}>{notaLabel(n)}</span>
+                        {n.concepto && <span className="text-[10px] text-muted-foreground truncate">{n.concepto}</span>}
+                        <span className={`text-xs ml-auto shrink-0 ${esNC ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}`}>
+                          {esNC ? "a favor −" : ""}${Math.round(Math.abs(n.pendiente)).toLocaleString("es-AR")}
+                        </span>
+                      </label>
+                    );
+                  })}
                   {[...pendingOrders]
                     .sort((a, b) => a.orderDate < b.orderDate ? -1 : a.orderDate > b.orderDate ? 1 : a.id - b.id)
                     .map((o) => {
@@ -1444,6 +1471,34 @@ export default function CCCustomerDetailPage({
     },
     staleTime: 60_000,
   });
+  // 15/12: notas de débito / crédito de la CC (suman / restan en el saldo; se cobran como un remito)
+  const { data: notasCC = [] } = useQuery<NotaCC[]>({
+    queryKey: ["/api/ar/notas", customerId],
+    queryFn: async () => {
+      const res = await fetch(`/api/ar/notas/${customerId}`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    staleTime: 60_000,
+  });
+  const notasConSaldo = useMemo(() => notasCC.filter((n) => Math.abs(n.pendiente) >= 1), [notasCC]);
+  const [notaDialog, setNotaDialog] = useState(false);
+  const [notaForm, setNotaForm] = useState<{ tipo: "ND" | "NC"; fecha: string; numero: string; concepto: string; total: string }>({ tipo: "ND", fecha: today(), numero: "", concepto: "", total: "" });
+  const invalidarNotas = () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/ar/notas", customerId] });
+    queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/customer", customerId] });
+    queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/summary"] });
+  };
+  const crearNotaMut = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/ar/notas", { customerId, ...notaForm, total: parseFloat(notaForm.total) }),
+    onSuccess: () => { invalidarNotas(); toast({ title: "Nota cargada" }); setNotaDialog(false); setNotaForm({ tipo: "ND", fecha: today(), numero: "", concepto: "", total: "" }); },
+    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+  const borrarNotaMut = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/ar/notas/${id}`),
+    onSuccess: () => { invalidarNotas(); toast({ title: "Nota eliminada" }); },
+    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
 
   const deletePaymentMutation = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/payments/${id}`),
@@ -1451,6 +1506,7 @@ export default function CCCustomerDetailPage({
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/customer", customerId] });
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/summary"] });
       queryClient.invalidateQueries({ queryKey: ["/api/ar/pending-orders", customerId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ar/notas", customerId] });
       toast({ title: "Pago eliminado" });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -1516,9 +1572,20 @@ export default function CCCustomerDetailPage({
       }));
 
     // Combinar y ordenar de más viejo a más nuevo
-    const allPendingRows = [...prevPendingRows, ...currPendingRows]
-      .sort((a, b) => a.orderDate.localeCompare(b.orderDate))
-      .map(({ orderDate: _d, ...rest }) => rest); // quitar campo auxiliar
+    // 15/12: notas de débito/crédito con saldo van arriba de todo (NC con monto negativo = a favor)
+    const notaRows = notasConSaldo.map((n) => ({
+      fecha: fmtFechaCorta2(n.fecha).slice(0, 5),
+      remito: n.tipo === "NC" ? "Nota de crédito" : "Nota de débito",
+      factura: n.numero,
+      monto: Math.round(n.pendiente),
+      sede: getSede(n.customerId),
+    }));
+    const allPendingRows = [
+      ...notaRows,
+      ...[...prevPendingRows, ...currPendingRows]
+        .sort((a, b) => a.orderDate.localeCompare(b.orderDate))
+        .map(({ orderDate: _d, ...rest }) => rest), // quitar campo auxiliar
+    ];
 
     // cambio 3: ocultar columna N° FACTURA si ningún remito tiene factura asociada
     const hasInvoices = allPendingRows.some((r) => r.factura && r.factura !== "—");
@@ -2133,6 +2200,60 @@ export default function CCCustomerDetailPage({
           </CardContent>
         </Card>
 
+        {/* 15/12: notas de débito / crédito con saldo (arriba de todo, como pidió Joaquín) */}
+        <Card className="border-slate-300 dark:border-slate-700">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2 flex-wrap">
+              <Receipt className="h-4 w-4" />
+              Notas de débito / crédito{notasConSaldo.length > 0 ? ` (${notasConSaldo.length})` : ""}
+              <Button size="sm" variant="ghost" className="h-6 text-xs ml-auto" onClick={() => setNotaDialog(true)} data-testid="button-add-nota">
+                <Plus className="h-3 w-3 mr-1" /> Nueva
+              </Button>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            {notasConSaldo.length === 0 ? (
+              <p className="text-xs text-muted-foreground p-3 text-center">Sin notas con saldo</p>
+            ) : (
+              <div className="overflow-x-auto"><table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border bg-muted/30">
+                    <th className="text-left py-1.5 px-3 font-semibold text-muted-foreground">Comprobante</th>
+                    <th className="text-left py-1.5 px-3 font-semibold text-muted-foreground">Fecha</th>
+                    <th className="text-left py-1.5 px-3 font-semibold text-muted-foreground">Concepto</th>
+                    <th className="text-right py-1.5 px-3 font-semibold text-muted-foreground">Importe</th>
+                    <th className="text-right py-1.5 px-3 font-semibold text-muted-foreground">Cobrado</th>
+                    <th className="text-right py-1.5 px-3 font-semibold text-muted-foreground">Saldo</th>
+                    <th className="w-8"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {notasConSaldo.map((n) => {
+                    const esNC = n.tipo === "NC";
+                    return (
+                      <tr key={n.id} className="border-b border-border/50">
+                        <td className={`py-1.5 px-3 font-mono font-medium ${esNC ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400"}`}>{esNC ? "NC" : "ND"} {n.numero}</td>
+                        <td className="py-1.5 px-3">{fmtFechaCorta2(n.fecha)}</td>
+                        <td className="py-1.5 px-3 text-muted-foreground">{n.concepto ?? "—"}</td>
+                        <td className="py-1.5 px-3 text-right">{esNC ? "−" : ""}${fmtInt(n.total)}</td>
+                        <td className="py-1.5 px-3 text-right text-muted-foreground">{Math.abs(n.aplicado) >= 1 ? `$${fmtInt(Math.abs(n.aplicado))}` : "—"}</td>
+                        <td className={`py-1.5 px-3 text-right font-semibold ${esNC ? "text-green-700 dark:text-green-400" : "text-destructive"}`}>{esNC ? "a favor −" : ""}${fmtInt(Math.abs(n.pendiente))}</td>
+                        <td className="py-1.5 px-1">
+                          {Math.abs(n.aplicado) < 1 && (
+                            <Button size="icon" variant="ghost" className="h-6 w-6" title="Eliminar nota" onClick={() => { if (window.confirm(`¿Eliminar ${esNC ? "la nota de crédito" : "la nota de débito"} ${n.numero}?`)) borrarNotaMut.mutate(n.id); }}>
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table></div>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Pending orders from previous periods */}
         {prevPendingOrders.length > 0 && (() => {
           const prevTotal = prevPendingOrders.reduce((s, o) => s + parseFloat(o.total) - parseFloat(o.paidAmount ?? "0"), 0);
@@ -2430,7 +2551,50 @@ export default function CCCustomerDetailPage({
         open={showPaymentModal}
         onClose={() => setShowPaymentModal(false)}
         pendingOrders={pendingOrders}
+        notas={notasCC}
       />
+      <Dialog open={notaDialog} onOpenChange={(o) => !o && setNotaDialog(false)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Nueva nota de débito / crédito</DialogTitle>
+            <DialogDescription>Comprobante emitido fuera del sistema. La nota de débito suma en la cuenta corriente; la de crédito queda a favor del cliente.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs">Tipo</Label>
+                <Select value={notaForm.tipo} onValueChange={(v) => setNotaForm((f) => ({ ...f, tipo: v === "NC" ? "NC" : "ND" }))}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ND">Nota de débito</SelectItem>
+                    <SelectItem value="NC">Nota de crédito</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs">Fecha</Label>
+                <Input type="date" className="h-8 text-xs" value={notaForm.fecha} onChange={(e) => setNotaForm((f) => ({ ...f, fecha: e.target.value }))} />
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs">Número de comprobante</Label>
+              <Input className="h-8 text-xs" placeholder="A-0001-00000001" value={notaForm.numero} onChange={(e) => setNotaForm((f) => ({ ...f, numero: e.target.value }))} />
+            </div>
+            <div>
+              <Label className="text-xs">Concepto</Label>
+              <Input className="h-8 text-xs" placeholder="Ej: IVA no facturado FC 941 a 985" value={notaForm.concepto} onChange={(e) => setNotaForm((f) => ({ ...f, concepto: e.target.value }))} />
+            </div>
+            <div>
+              <Label className="text-xs">Importe total (con IVA)</Label>
+              <Input type="number" step="0.01" className="h-8 text-xs" value={notaForm.total} onChange={(e) => setNotaForm((f) => ({ ...f, total: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setNotaDialog(false)}>Cancelar</Button>
+            <Button size="sm" onClick={() => crearNotaMut.mutate()} disabled={crearNotaMut.isPending || !notaForm.numero.trim() || !(parseFloat(notaForm.total) > 0) || !notaForm.fecha}>Guardar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <WithholdingModal
         customerId={customerId}
         open={showWithholdingModal}

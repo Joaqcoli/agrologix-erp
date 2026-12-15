@@ -1918,12 +1918,41 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // 15/12/2026: notas de débito / crédito en la CC (comprobantes emitidos fuera del sistema). Ver storage.getNotasCC.
+  app.get("/api/ar/notas/:customerId", requireAuth, async (req, res) => {
+    try { return res.json(await storage.getNotasCC(Number(req.params.customerId))); }
+    catch (e: any) { return res.status(500).json({ error: e.message }); }
+  });
+  app.post("/api/ar/notas", requireAuth, async (req, res) => {
+    try {
+      const b = req.body as { customerId?: number; tipo?: string; fecha?: string; numero?: string; concepto?: string; total?: number | string };
+      const customerId = Number(b.customerId), total = parseFloat(String(b.total));
+      const tipo = b.tipo === "NC" ? "NC" : b.tipo === "ND" ? "ND" : null;
+      if (!customerId || !tipo) return res.status(400).json({ error: "customerId y tipo (ND o NC) son obligatorios" });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.fecha ?? ""))) return res.status(400).json({ error: "Fecha inválida (YYYY-MM-DD)" });
+      if (!String(b.numero ?? "").trim()) return res.status(400).json({ error: "Falta el número de comprobante" });
+      if (!(total > 0)) return res.status(400).json({ error: "El importe tiene que ser mayor a 0" });
+      const id = await storage.createNotaCC({ customerId, tipo, fecha: String(b.fecha), numero: String(b.numero).trim(), concepto: String(b.concepto ?? "").trim() || null, total }, req.session.userId ?? null);
+      return res.json({ id });
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.delete("/api/ar/notas/:id", requireAuth, async (req, res) => {
+    try { await storage.deleteNotaCC(Number(req.params.id)); return res.json({ ok: true }); }
+    catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+
   // POST /api/payments
   app.post("/api/payments", requireAuth, async (req, res) => {
     try {
       const data = insertPaymentSchema.parse(req.body);
       const orderIds: number[] = Array.isArray(req.body.orderIds)
         ? (req.body.orderIds as unknown[]).map(Number).filter((n) => !isNaN(n))
+        : [];
+      // 15/12: notas de débito/crédito elegidas en el cobro. NC = crédito a favor (agranda lo que se puede
+      // imputar a remitos); ND = se cobra primero, como un remito más. Lo vinculado a notas se descuenta del
+      // pago antes de repartir entre remitos.
+      const notaIds: number[] = Array.isArray(req.body.notaIds)
+        ? (req.body.notaIds as unknown[]).map(Number).filter((n) => !isNaN(n) && n > 0)
         : [];
 
       // Pago con cheque(s): nuevo formato = array `cheques` [{monto, fechaCobro, numero}].
@@ -1980,6 +2009,22 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       const payment = await storage.createPayment(data, req.session.userId!);
 
+      let remaining = parseFloat(String(data.amount));
+      if (notaIds.length > 0) {
+        const notas = await storage.getNotasCC(data.customerId);
+        const sel = notaIds.flatMap((id) => { const n = notas.find((x: { id: number }) => x.id === id); return n ? [n] : []; });
+        const links: { notaId: number; amount: number }[] = [];
+        for (const n of sel.filter((n) => n.tipo === "NC")) {
+          if (n.pendiente < 0) { links.push({ notaId: n.id, amount: n.pendiente }); remaining -= n.pendiente; }
+        }
+        for (const n of sel.filter((n) => n.tipo === "ND")) {
+          const x = Math.min(remaining, Math.max(0, n.pendiente));
+          if (x > 0) { links.push({ notaId: n.id, amount: x }); remaining -= x; }
+        }
+        await storage.linkPaymentToNotas(payment.id, links);
+        remaining = Math.round(remaining * 100) / 100;
+      }
+
       if (orderIds.length > 0) {
         // Calcular cuánto de este pago se aplica a cada remito seleccionado
         const pendingMap = new Map(
@@ -1999,7 +2044,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           return a - b;
         });
 
-        let remaining = parseFloat(String(data.amount));
         const amounts = new Map<number, number>();
         for (const orderId of sortedIds) {
           if (remaining <= 0) break;
@@ -2012,9 +2056,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         }
 
         await storage.linkPaymentToOrders(payment.id, orderIds, amounts);
-      } else {
+      } else if (remaining > 0) {
         // Auto-aplicar: vincular al pedido más viejo primero hasta cubrir el monto
-        await storage.autoApplyPaymentToOrders(payment.id, data.customerId, parseFloat(String(data.amount)), pendingSnapshot);
+        await storage.autoApplyPaymentToOrders(payment.id, data.customerId, remaining, pendingSnapshot);
       }
       if (linesList.length > 0) {
         // ── Pago compuesto: una fila payment_lines por línea. Cheques → cartera; efectivo/transf →

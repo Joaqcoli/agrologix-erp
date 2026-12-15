@@ -256,6 +256,13 @@ async function costForUnitDb(productId: number, unit: string, tx: any = db, igno
   return "0";
 }
 
+export type NotaCC = {
+  id: number; customerId: number; customerName: string; tipo: "ND" | "NC"; fecha: string; numero: string; concepto: string | null;
+  total: number;      // siempre positivo
+  aplicado: number;   // suma de vínculos con signo (ND +, NC −)
+  pendiente: number;  // (ND: +total, NC: −total) − aplicado
+};
+
 export const storage = {
   // ─── Auth ─────────────────────────────────────────────────────────────────
   async getUserByEmail(email: string): Promise<User | undefined> {
@@ -4008,6 +4015,62 @@ export const storage = {
       .onConflictDoNothing();
   },
 
+  // ─── Notas de débito / crédito en la CC (15/12/2026) ─────────────────────────────────────────
+  // Comprobantes emitidos fuera del sistema (ARCA web) que suman (ND) o restan (NC) en la cuenta corriente
+  // del cliente. Se cobran como un remito: el pago se vincula a la nota en payment_nota_links. El importe del
+  // vínculo lleva el signo visto desde el pago: ND → +x (plata que fue a la nota); NC → −x (crédito usado, que
+  // reduce lo que hace falta cobrar). No entran en el FIFO: solo se cubren por vínculo explícito, y lo
+  // vinculado a notas se descuenta del pago antes de repartirlo entre remitos (ver getPendingOrdersForCustomer
+  // y comisiones.cobranzasDeGrupos).
+  async getNotasCC(customerId: number): Promise<NotaCC[]> {
+    const rows = (await db.execute(drizzleSql`
+      SELECT n.id, n.customer_id AS "customerId", c.name AS "customerName", n.tipo, n.fecha, n.numero, n.concepto, n.total::numeric AS total,
+        COALESCE((SELECT SUM(l.amount_applied::numeric) FROM payment_nota_links l WHERE l.nota_id = n.id), 0) AS aplicado
+      FROM cc_notas n JOIN customers c ON c.id = n.customer_id
+      WHERE n.customer_id = ${customerId} OR c.parent_customer_id = ${customerId}
+      ORDER BY n.fecha, n.id`)).rows as any[];
+    return rows.map((r) => {
+      const signo = r.tipo === "NC" ? -1 : 1;
+      const total = Number(r.total), aplicado = Number(r.aplicado);
+      return { id: Number(r.id), customerId: Number(r.customerId), customerName: String(r.customerName), tipo: r.tipo === "NC" ? "NC" : "ND",
+        fecha: String(r.fecha), numero: String(r.numero), concepto: r.concepto ?? null, total, aplicado,
+        pendiente: Math.round((signo * total - aplicado) * 100) / 100 };
+    });
+  },
+
+  async createNotaCC(data: { customerId: number; tipo: "ND" | "NC"; fecha: string; numero: string; concepto?: string | null; total: number }, userId: number | null): Promise<number> {
+    const r = (await db.execute(drizzleSql`
+      INSERT INTO cc_notas (customer_id, tipo, fecha, numero, concepto, total, created_by)
+      VALUES (${data.customerId}, ${data.tipo}, ${data.fecha}, ${data.numero}, ${data.concepto ?? null}, ${data.total.toFixed(2)}, ${userId})
+      RETURNING id`)).rows[0] as any;
+    return Number(r.id);
+  },
+
+  async deleteNotaCC(id: number): Promise<void> {
+    const n = (await db.execute(drizzleSql`SELECT count(*)::int AS n FROM payment_nota_links WHERE nota_id = ${id}`)).rows[0] as any;
+    if (Number(n?.n ?? 0) > 0) throw new Error("La nota tiene cobros vinculados: borrá primero esos cobros.");
+    await db.execute(drizzleSql`DELETE FROM cc_notas WHERE id = ${id}`);
+  },
+
+  async linkPaymentToNotas(paymentId: number, links: { notaId: number; amount: number }[]): Promise<void> {
+    for (const l of links) {
+      if (!(Math.abs(l.amount) >= 0.01)) continue;
+      await db.execute(drizzleSql`
+        INSERT INTO payment_nota_links (payment_id, nota_id, amount_applied) VALUES (${paymentId}, ${l.notaId}, ${l.amount.toFixed(2)})
+        ON CONFLICT (payment_id, nota_id) DO NOTHING`);
+    }
+  },
+
+  /** ND − NC por customer_id (sin consolidar sedes) en [from, to). Entra en "facturación" de los saldos. */
+  async notasNetoPorCliente(from?: string, to?: string): Promise<Map<number, number>> {
+    const rows = (await db.execute(drizzleSql`
+      SELECT customer_id AS "customerId", SUM(CASE WHEN tipo = 'NC' THEN -total::numeric ELSE total::numeric END) AS neto
+      FROM cc_notas
+      WHERE (${from ?? null}::text IS NULL OR fecha >= ${from ?? null}) AND (${to ?? null}::text IS NULL OR fecha < ${to ?? null})
+      GROUP BY customer_id`)).rows as any[];
+    return new Map(rows.map((r) => [Number(r.customerId), Number(r.neto ?? 0)]));
+  },
+
   async getPendingOrdersForCustomer(customerId: number): Promise<{ id: number; folio: string; remitoNum: number | null; total: string; paidAmount: string; orderDate: string; invoiceNumber: string | null; customerId: number }[]> {
     // Incluir sucursales si este cliente es un padre
     const childRows = await db.execute(drizzleSql`
@@ -4031,7 +4094,7 @@ export const storage = {
       db.execute(drizzleSql.raw(`
         SELECT
           p.id,
-          p.amount::numeric AS amount,
+          p.amount::numeric - COALESCE((SELECT SUM(pnl.amount_applied::numeric) FROM payment_nota_links pnl WHERE pnl.payment_id = p.id), 0) AS amount,
           STRING_AGG(CAST(pol.order_id AS text), ',' ORDER BY o.order_date, o.id)
             FILTER (WHERE pol.order_id IS NOT NULL) AS linked_ids,
           STRING_AGG(COALESCE(pol.amount_applied::text, 'N'), ',' ORDER BY o.order_date, o.id)
@@ -4320,6 +4383,10 @@ export const storage = {
     rollUpMap(paymentsBeforeMap);
     rollUpMap(withholdingsInMap);
     rollUpMap(withholdingsBeforeMap);
+    // 15/12: notas de débito/crédito (ND suma, NC resta) entran en la facturación de cada cliente
+    const [notasInMap, notasBeforeMap] = await Promise.all([this.notasNetoPorCliente(startDate, endDate), this.notasNetoPorCliente(undefined, startDate)]);
+    rollUpMap(notasInMap);
+    rollUpMap(notasBeforeMap);
 
     // Compute billing per customer, rolling children up to parent
     const billingInMap = new Map<number, number>();
@@ -4342,7 +4409,7 @@ export const storage = {
 
     // Build customer rows — only parents and independents (children rolled up)
     const rows = allCustomers.filter((c) => c.parentCustomerId == null).map((c) => {
-      const facturacionBefore = billingBeforeMap.get(c.id) ?? 0;
+      const facturacionBefore = (billingBeforeMap.get(c.id) ?? 0) + (notasBeforeMap.get(c.id) ?? 0);
       const cobranzaBefore = paymentsBeforeMap.get(c.id) ?? 0;
       const retencionBefore = withholdingsBeforeMap.get(c.id) ?? 0;
       // Sum opening balance of this customer + all its children
@@ -4351,7 +4418,7 @@ export const storage = {
           .reduce((s, ch) => s + parseFloat(ch.openingBalance ?? "0"), 0);
       const saldoMesAnterior = openingBalance + facturacionBefore - cobranzaBefore - retencionBefore;
 
-      const facturacion = billingInMap.get(c.id) ?? 0;
+      const facturacion = (billingInMap.get(c.id) ?? 0) + (notasInMap.get(c.id) ?? 0);
       const cobranza = paymentsInMap.get(c.id) ?? 0;
       const retenciones = withholdingsInMap.get(c.id) ?? 0;
       const saldo = saldoMesAnterior + facturacion - cobranza - retenciones;
@@ -4497,14 +4564,20 @@ export const storage = {
     const myItemsInPeriod = itemsInPeriod.filter((i) => allIds.includes(i.customerId));
     const myItemsBefore = itemsBefore.filter((i) => allIds.includes(i.customerId));
 
-    const facturacion = Math.round(myItemsInPeriod.reduce((s, i) => {
+    const facturacionSoloPedidos = Math.round(myItemsInPeriod.reduce((s, i) => {
       const cust = allCustomersMap.get(i.customerId);
       return s + itemBilling(i, hasIvaOn(cust ?? c, i.orderDate, i.ivaOverride));
     }, 0));
-    const facturacionBefore = Math.round(myItemsBefore.reduce((s, i) => {
+    const facturacionBeforeSoloPedidos = Math.round(myItemsBefore.reduce((s, i) => {
       const cust = allCustomersMap.get(i.customerId);
       return s + itemBilling(i, hasIvaOn(cust ?? c, i.orderDate, i.ivaOverride));
     }, 0));
+    // 15/12: notas de débito/crédito del grupo (ND suma, NC resta) entran en la facturación
+    const [notasInMap, notasBeforeMap] = await Promise.all([this.notasNetoPorCliente(startDate, endDate), this.notasNetoPorCliente(undefined, startDate)]);
+    const notasIn = Math.round(allIds.reduce((s, id) => s + (notasInMap.get(id) ?? 0), 0));
+    const notasBefore = Math.round(allIds.reduce((s, id) => s + (notasBeforeMap.get(id) ?? 0), 0));
+    const facturacionBefore = facturacionBeforeSoloPedidos + notasBefore;
+    const facturacion = facturacionSoloPedidos + notasIn;
 
     // Multi-ID raw SQL queries (allIds are validated integers from DB)
     const idArr = allIds.join(",");
@@ -4591,6 +4664,21 @@ export const storage = {
           amountApplied: a.amountApplied != null ? Math.round(Number(a.amountApplied)) : null,
         });
       }
+      // Notas de débito/crédito vinculadas al cobro (ND: plata que fue a la nota; NC: crédito usado, negativo)
+      const notaRows = (await db.execute(drizzleSql.raw(`
+        SELECT l.payment_id, n.tipo, n.numero, l.amount_applied::numeric AS "amountApplied"
+        FROM payment_nota_links l JOIN cc_notas n ON n.id = l.nota_id
+        WHERE l.payment_id = ANY(ARRAY[${payIds.join(",")}]::int[])
+        ORDER BY n.fecha, n.id
+      `))).rows as any[];
+      for (const a of notaRows) {
+        const pid = Number(a.payment_id);
+        if (!appliedByPay.has(pid)) appliedByPay.set(pid, []);
+        appliedByPay.get(pid)!.push({
+          folio: `${a.tipo === "NC" ? "Nota de crédito" : "Nota de débito"} ${a.numero}`, remitoNum: null, invoiceNumber: null,
+          amountApplied: a.amountApplied != null ? Math.round(Number(a.amountApplied)) : null,
+        });
+      }
       // Cheques del pago: por vínculo directo (cheques.payment_id) o vía línea (payment_lines.cheque_id)
       const chequeRows = (await db.execute(drizzleSql.raw(`
         SELECT ch.id, ch.numero, ch.fecha_cobro::text AS "fechaCobro", ch.monto::numeric AS monto,
@@ -4673,12 +4761,13 @@ export const storage = {
       const cidWitIn = (withholdingsIn.rows as any[]).filter((w) => Number(w.customer_id) === cid).reduce((s, w) => s + parseFloat(w.amount ?? "0"), 0);
       const cidWitBef = (withholdingsBef.rows as any[]).filter((w) => Number(w.customer_id) === cid).reduce((s, w) => s + parseFloat(w.amount ?? "0"), 0);
       const cidOpenBal = parseFloat(cust.openingBalance ?? "0");
-      const cidSaldoBef = Math.round(cidOpenBal + cidFactBef - cidPayBef - cidWitBef);
-      const cidSaldo = cidSaldoBef + cidFact - Math.round(cidPayIn) - Math.round(cidWitIn);
+      const cidNotasIn = Math.round(notasInMap.get(cid) ?? 0), cidNotasBef = Math.round(notasBeforeMap.get(cid) ?? 0);
+      const cidSaldoBef = Math.round(cidOpenBal + cidFactBef + cidNotasBef - cidPayBef - cidWitBef);
+      const cidSaldo = cidSaldoBef + cidFact + cidNotasIn - Math.round(cidPayIn) - Math.round(cidWitIn);
       return {
         customerId: cid,
         customerName: cust.name,
-        facturacion: cidFact,
+        facturacion: cidFact + cidNotasIn,
         cobranza: Math.round(cidPayIn),
         saldo: cidSaldo,
       };
@@ -6313,10 +6402,17 @@ export const storage = {
         WHERE active = true
         GROUP BY COALESCE(parent_customer_id, id)
       ),
+      notas_por_padre AS (
+        SELECT COALESCE(c.parent_customer_id, c.id) AS parent_id,
+          SUM(CASE WHEN n.tipo = 'NC' THEN -n.total::numeric ELSE n.total::numeric END) AS neto
+        FROM cc_notas n JOIN customers c ON c.id = n.customer_id
+        GROUP BY COALESCE(c.parent_customer_id, c.id)
+      ),
       saldos AS (
         SELECT GREATEST(0,
           COALESCE(ob.total_opening, 0)
           + COALESCE(v.facturacion,  0)
+          + COALESCE(nn.neto,        0)
           - COALESCE(py.cobranza,    0)
           - COALESCE(py.retenciones, 0)
         ) AS saldo_positivo
@@ -6324,6 +6420,7 @@ export const storage = {
         LEFT JOIN ventas_por_padre  v  ON v.parent_id  = c.id
         LEFT JOIN pagos_por_padre   py ON py.parent_id = c.id
         LEFT JOIN opening_por_padre ob ON ob.parent_id = c.id
+        LEFT JOIN notas_por_padre   nn ON nn.parent_id = c.id
         WHERE c.active = true AND c.parent_customer_id IS NULL
       )
       SELECT COALESCE(SUM(saldo_positivo), 0) AS deuda_clientes
