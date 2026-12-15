@@ -2,9 +2,25 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-15 (Pedidos: al volver de un pedido vuelve a la fecha que estaba en pantalla; firmas de mail publicadas en el sitio).
+> Última actualización: 2026-12-15 (notas de débito/crédito en la CC de clientes; reacomodo de un cliente grande facturado con IVA adentro en nov).
 
 ## Último trabajo (sep–oct 2026)
+  15-dic **Notas de débito / crédito en la CC de clientes** (commit 72f1881). Comprobantes emitidos fuera del
+  sistema (ARCA web, PV 1) que suman (ND) o restan (NC) en el saldo. Tablas `cc_notas` y `payment_nota_links`.
+  Entran en "facturación" de todos los saldos (lista de CC, detalle, sedes, deuda de clientes del dashboard).
+  En el detalle de CC: tarjeta "Notas de débito / crédito" arriba de los pendientes (alta con tipo/fecha/número/
+  concepto/importe; baja solo si no tiene cobros), filas al principio del PDF "Descargar CC" (NC con monto
+  negativo), y en el modal de cobro se eligen como un remito más: la ND se cobra primero, la NC se usa como
+  crédito (agranda lo imputable a remitos). Lo vinculado a notas se descuenta del pago antes del FIFO, tanto en
+  `getPendingOrdersForCustomer` como en `comisiones.cobranzasDeGrupos` (no comisiona). No entran en el FIFO:
+  solo por vínculo explícito. La CC del vendedor NO muestra notas todavía (el saldo sí las incluye).
+  Caso que lo motivó: un cliente grande con 123 facturas del 10/11 al 26/11 emitidas con "ya incluye IVA"
+  (el error bloqueado el 4/12): el cliente pagó lo facturado y la CC esperaba ~10,5% más. Joaquín emitió dos ND
+  por ese IVA y hay una NC por mercadería fallada. Hecho por script (fuera del repo): 3 notas cargadas, los 123
+  pedidos marcados "sin IVA solo este pedido" (la CC espera lo facturado), y los dos cobros de diciembre
+  reimputados a lo facturado (una factura quedó parcial porque el cliente la pagó mal, por $1.353 en vez de
+  $1.353.084). Saldo antes/después: bajó exactamente el importe de la NC. Verificar a mano: descargar la CC del
+  cliente y ver ND1, ND2 y NC arriba de todo; cuando pague la ND o use la NC, elegirlas en el modal de cobro.
   15-dic **Pedidos: la fecha cambiaba sola al volver de un pedido.** Causa: la "última fecha elegida" (sessionStorage
   `pedidos.fecha`) solo se guardaba al tocar el selector; si la lista arrancaba sola en hoy y se entraba a un pedido, al
   volver se recuperaba una fecha vieja de otro día. Ahora la lista guarda siempre la fecha que está en pantalla (efecto
