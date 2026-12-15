@@ -2,9 +2,18 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-09 (anti-duplicado de pagos: aviso + "vincular" en Bancos, candado por movimiento, aviso al cargar a mano).
+> Última actualización: 2026-12-15 (Pedidos: al volver de un pedido vuelve a la fecha que estaba en pantalla; firmas de mail publicadas en el sitio).
 
 ## Último trabajo (sep–oct 2026)
+  15-dic **Pedidos: la fecha cambiaba sola al volver de un pedido.** Causa: la "última fecha elegida" (sessionStorage
+  `pedidos.fecha`) solo se guardaba al tocar el selector; si la lista arrancaba sola en hoy y se entraba a un pedido, al
+  volver se recuperaba una fecha vieja de otro día. Ahora la lista guarda siempre la fecha que está en pantalla (efecto
+  sobre `date`), así al volver se recupera exactamente lo que se veía. Sigue igual: desde otro módulo arranca en hoy, y
+  la marca de "vuelvo de un pedido" vale 10 segundos. Verificar a mano: abrir Pedidos (hoy), entrar a un pedido, volver
+  → sigue en hoy; elegir otro día, entrar, volver → sigue en ese día.
+  15-dic **Firmas de mail**: `firma/index.html` y `firma/logo.png` publicados en vegetalesargentinos.com/firma/ (repo
+  aparte `Joaqcoli/vegetales-landing`, estático en Render, commit 3e552dd) con Cache-Control de un año para el logo
+  (regla de headers en el servicio de Render). La carpeta `firma/` del ERP no se commitea.
   09-dic **Pagos duplicados en CC (clientes y proveedores)**. Diagnóstico en `docs/AUDITORIA-PAGOS-DUPLICADOS.md`:
   el mismo dinero entraba por dos puertas (a mano desde la CC o "pago automático" de una compra, y después desde
   Bancos) porque el pago a mano no quedaba vinculado al movimiento de banco y Bancos lo seguía mostrando pendiente;

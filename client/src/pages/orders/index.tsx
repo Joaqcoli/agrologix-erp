@@ -135,7 +135,10 @@ export default function OrdersPage() {
       if (marca && Date.now() - marca < 10000) { const f = sessionStorage.getItem("pedidos.fecha"); if (f) setDateState(f); }
     } catch {}
   }, []);
-  const setDate = (d: string) => { setDateState(d); try { sessionStorage.setItem("pedidos.fecha", d); } catch {} };
+  // 15/12: lo guardado es siempre la fecha que está en pantalla (antes solo se guardaba al tocar el selector, y al
+  // volver de un pedido se recuperaba una fecha vieja cuando la lista había arrancado sola en hoy).
+  useEffect(() => { try { sessionStorage.setItem("pedidos.fecha", date); } catch {} }, [date]);
+  const setDate = (d: string) => setDateState(d);
   const [exporting, setExporting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<OrderSummary | null>(null);
 
