@@ -1538,7 +1538,7 @@ export default function CCCustomerDetailPage({
     const getSede = (custId: number | string | undefined | null) => {
       if (!data?.isParent || custId == null) return "";
       const cidStr = String(custId);
-      if (Number(cidStr) === customerId) return "Principal";
+      if (Number(cidStr) === customerId) return ""; // 15/12: la casa central va sin etiqueta de sede
       const raw = subMap.get(cidStr) ?? "";
       if (parentPrefix && raw.toUpperCase().startsWith(parentPrefix.toUpperCase())) {
         return raw.slice(parentPrefix.length).trim() || raw;
@@ -2162,7 +2162,7 @@ export default function CCCustomerDetailPage({
                           <td className="py-2 px-3">
                             {o.customerId !== customerId
                               ? <Badge variant="outline" className="text-[9px] py-0">{(data.subsidiaries ?? []).find((s) => s.customerId === o.customerId)?.customerName ?? "—"}</Badge>
-                              : <span className="text-[10px] text-muted-foreground italic">Principal</span>
+                              : null
                             }
                           </td>
                         )}
