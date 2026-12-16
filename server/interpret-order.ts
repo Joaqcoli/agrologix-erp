@@ -107,6 +107,7 @@ GLOSARIO (cómo habla el cliente → catálogo; el historial del cliente manda s
 - "calabaza" / "anco" = ZAPALLO ANCO (la variante Coquena/Comercial/Brasil según el cliente; si nunca compró ninguna → duda).
 - "papa blanca" = PAPA LAVADA (salvo que el cliente compre PAPA BLANCA CORDOBA). "papa" a secas = la papa que ese cliente compra.
 - "repollo morado" = REPOLLO COLORADO. "zapallitos verdes" = ZAPALLITO REDONDO. "manzana verde" = MANZANA GRANNY. "verdeo" = CEBOLLA DE VERDEO.
+- "paquete"/"paq" = ATADO si el producto lo tiene, si no UNIDAD. "bolsón" = BOLSA. No es duda.
 - "planta"/"plantas"/"pieza" = la unidad con la que ese cliente compra ese producto (ATADO o UNIDAD, ver HISTORIAL). "cabezas" de ajo = UNIDAD. "docena" = 12 UNIDAD.`;
 
 // ─── Contexto ────────────────────────────────────────────────────────────────
@@ -133,8 +134,8 @@ function buildCustomerBlock(
     .filter((h) => catalogById.has(h.productId))
     .map((h) => `${catalogById.get(h.productId)!.name} (${h.productId}) | ${h.unit} | ${h.times} | ${(h.lastDates?.length ? h.lastDates : [h.lastDate]).join(", ")} | últ. cant. ${h.lastQuantity ?? "?"}`);
   const mem = memory
-    .filter((m) => catalogById.has(m.productId))
-    .map((m) => `"${m.hint}" → ${catalogById.get(m.productId)!.name} (${m.productId}) ${m.quantity} ${m.unit}`);
+    .filter((m) => catalogById.has(m.productId) && !esMemoriaCruzada(m.hint, catalogById.get(m.productId)!.name, Array.from(catalogById.values())))
+    .map((m) => `"${m.hint}" → ${catalogById.get(m.productId)!.name} (${m.productId}) ${esPesada(m) ? "(solo el producto; unidad y cantidad: las del renglón nuevo)" : `${m.quantity} ${m.unit}`}`);
   const parts = [
     `CLIENTE: ${customerName}`,
     `HISTORIAL DEL CLIENTE, últimos ${HISTORY_DAYS} días (producto (id) | unidad | veces | fechas de las últimas 5 compras, más reciente primero | cantidad de la última vez):`,
@@ -207,12 +208,50 @@ export function unidadEscrita(s: string): string | null {
   return m ? PALABRAS_UNIDAD[m[1]] ?? null : null;
 }
 
-function validateProposal(
+type Memoria = { productId: number; hint: string; quantity: number; unit: string; source?: string };
+
+/** Cantidad que el cliente escribió en el renglón ("500g espinaca" → 0.5, "1/2 kg" → 0.5, "un atado" → 1), o null si no hay número o hay varios. */
+export function cantidadEscrita(s: string): number | null {
+  const n = s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/½/g, " 1/2 ");
+  const nums: string[] = n.match(/\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?/g) ?? [];
+  if (nums.length > 1) return null;
+  if (!nums.length) return /(?<![a-z])(un|una)(?![a-z])/.test(n) ? 1 : null;
+  const fr = nums[0].match(/^(\d+)\s*\/\s*(\d+)$/);
+  let v = fr ? Number(fr[1]) / Number(fr[2]) : parseFloat(nums[0].replace(",", "."));
+  if (/\d\s*(grs?|g)(?![a-z])/.test(n)) v = v / 1000;
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/**
+ * 16/12: ¿esa memoria es una PESADA y no una forma de cargar? El cliente pide "20 limones", el galpón los pesa y pone 3,7 KG.
+ * De ahí se aprende el producto, pero no que "20 limones" se cargan en KG (la próxima entrarían 20 KG).
+ */
+export function esPesada(m: { hint: string; quantity: number; unit: string }): boolean {
+  // Unidades, atados, cajones o bolsas que terminaron en KG: siempre es peso, aunque el número coincida ("2 remolachas" → 2 KG)
+  const escrita = unidadEscrita(m.hint);
+  if (escrita && escrita !== "KG" && m.unit === "KG") return true;
+  const n = cantidadEscrita(m.hint);
+  return n != null && Math.abs(n - m.quantity) > 0.01;
+}
+
+/**
+ * 16/12: memoria cruzada: el renglón nombra un producto del catálogo y quedó guardado con otro que no tiene nada que ver
+ * ("4 brocoli" → BATATA: alguien reusó el renglón para otro producto). No se aplica.
+ */
+export function esMemoriaCruzada(hint: string, producto: string, catalogo: { name: string }[]): boolean {
+  const raices = (t: string) => claveRenglon(t).split(" ").filter((w) => w.length >= 3).map((w) => w.replace(/(es|s)$/, "").slice(0, 5));
+  const h = raices(hint);
+  const p = new Set(raices(producto));
+  if (!h.length || h.some((w) => p.has(w))) return false;
+  return catalogo.some((c) => { const primera = raices(c.name)[0]; return !!primera && primera.length >= 4 && h.includes(primera); });
+}
+
+export function validateProposal(
   raw: ModelProposalT,
   catalog: CatalogRow[],
   history: { productId: number; unit: string; times: number; lastQuantity?: number | null }[],
   globalUnits: Map<number, string>,
-  memory: { productId: number; hint: string; quantity: number; unit: string; source?: string }[] = [],
+  memory: Memoria[] = [],
 ): Pick<InterpretResult, "lines" | "ignoredLines" | "notes" | "multiLocalWarning"> {
   const byId = new Map<number, CatalogRow>(catalog.map((p) => [p.id, p] as [number, CatalogRow]));
   // unidad más usada por el cliente por producto (history ya viene ordenado por veces desc)
@@ -220,8 +259,19 @@ function validateProposal(
   const lastQty = new Map<number, number>();
   for (const h of history) { if (!custUnit.has(h.productId)) custUnit.set(h.productId, h.unit); if (h.lastQuantity != null && !lastQty.has(h.productId)) lastQty.set(h.productId, Number(h.lastQuantity)); }
   // memoria por clave de renglón ("espinaca" → ESPINACA KG, confirmado por el equipo)
-  const memByKey = new Map<string, { productId: number; quantity: number; unit: string; hint: string; source?: string }>();
-  for (const m of memory) { const k = claveRenglon(m.hint); if (k && byId.has(m.productId) && !memByKey.has(k)) memByKey.set(k, m); }
+  const memByKey = new Map<string, Memoria[]>();
+  for (const m of memory) {
+    const k = claveRenglon(m.hint);
+    if (!k || !byId.has(m.productId) || esMemoriaCruzada(m.hint, byId.get(m.productId)!.name, catalog)) continue;
+    memByKey.set(k, [...(memByKey.get(k) ?? []), m]);
+  }
+  // 16/12: de las memorias del mismo renglón gana la que se escribió con la MISMA unidad ("apio 3 bolsas" no se resuelve con
+  // lo aprendido de "1 atado de apio"); si no hay, la más reciente (la lista ya viene ordenada así).
+  const memoriaDe = (rawLine: string): Memoria | undefined => {
+    const l = memByKey.get(claveRenglon(rawLine)) ?? [];
+    const escrita = unidadEscrita(rawLine);
+    return l.find((m) => unidadEscrita(m.hint) === escrita) ?? l[0];
+  };
 
   const lines: InterpretedLine[] = raw.lines.map((l) => {
     let productId = l.productId;
@@ -244,8 +294,21 @@ function validateProposal(
     }
     const product = productId != null ? byId.get(productId)! : null;
     if (product && unit && product.units.length && !product.units.includes(unit)) {
-      reasons.unshift(`${product.name} no tiene la unidad ${unit} cargada (tiene: ${product.units.join(", ")})`);
-      status = "duda"; dudaType = "unidad";
+      // 16/12: pedir "3 tomates" o "2 atados" no es una duda aunque el producto se venda por KG: el galpón lo pesa al armar.
+      // Sí es duda un envase que el producto no tiene (1 BOLSA de apio): ahí no se sabe cuánto es.
+      const soloUnidad = quantity != null && quantity > 0 && (dudaType === "ninguna" || dudaType === "unidad");
+      if ((unit === "UNIDAD" || unit === "ATADO") && soloUnidad) {
+        status = "ok"; dudaType = "ninguna"; reasons.length = 0;
+      } else if (unit === "BANDEJA" && product.units.includes("UNIDAD") && soloUnidad) {
+        // "2 bandejas de gírgolas": el producto se vende por UNIDAD y cada unidad es una bandeja
+        unit = "UNIDAD"; status = "ok"; dudaType = "ninguna"; reasons.length = 0;
+      } else {
+        reasons.unshift(`${product.name} no tiene la unidad ${unit} cargada (tiene: ${product.units.join(", ")})`);
+        status = "duda"; dudaType = "unidad";
+      }
+    } else if (product && unit && status === "duda" && dudaType === "unidad" && unidadEscrita(l.rawLine) === unit) {
+      // 16/12: el cliente escribió la unidad y el producto la tiene: se respeta, no se pregunta aunque suela pedirlo distinto.
+      status = "ok"; dudaType = "ninguna"; reasons.length = 0;
     }
     if (product && !unit) {
       const cu = custUnit.get(product.id);
@@ -260,26 +323,34 @@ function validateProposal(
     // 04/11: manda el PRODUCTO, no la unidad que el cliente escribió. La clave borra números y unidades, así que
     // "Mandarina 1 cajón" coincidía con la memoria "mandarina 1 kg" y se cargaba 1 KG. Si el cliente escribió una
     // unidad, esa queda (si el producto la tiene); la memoria solo decide cuando el renglón no trae unidad.
-    const mem = memByKey.get(claveRenglon(l.rawLine));
+    const mem = memoriaDe(l.rawLine);
     // 25/11: una memoria nacida de CONFIRMAR (sin corregir) un renglón de cantidad vaga no vale para la cantidad: la trae el historial
     const memAplicada = !!mem && !(esCantidadVaga(l.rawLine) && mem.source === "confirmacion");
     if (mem && memAplicada) {
       const mp = byId.get(mem.productId)!;
-      const escrita = unidadEscrita(l.rawLine);
+      let escrita = unidadEscrita(l.rawLine);
+      if (escrita === "BANDEJA" && mp.units.length && !mp.units.includes("BANDEJA") && mp.units.includes("UNIDAD")) escrita = "UNIDAD";
       productId = mem.productId;
       status = "ok"; dudaType = "ninguna"; candidates = [];
       reasons.length = 0;
-      if (escrita && escrita !== mem.unit) {
+      const pesada = esPesada(mem);
+      if (escrita && escrita !== mem.unit && !pesada && unidadEscrita(mem.hint) === unidadEscrita(l.rawLine) && (!mp.units.length || mp.units.includes(mem.unit))) {
+        // 16/12: el equipo ya dijo cómo se carga ESTA forma de pedirlo ("apio 3 bolsas" → 3 CAJON): se aplica, no se vuelve a preguntar.
+        // Antes mandaba siempre la unidad escrita y la misma corrección había que hacerla en cada pedido.
+        unit = mem.unit;
+        reasons.push(`memoria: "${mem.hint}" → ${mp.name} ${mem.unit} (corregido por el equipo)`);
+      } else if (escrita && escrita !== mem.unit) {
         unit = escrita;
-        if (mp.units.length && !mp.units.includes(escrita)) {
+        if (mp.units.length && !mp.units.includes(escrita) && escrita !== "UNIDAD" && escrita !== "ATADO") {
           status = "duda"; dudaType = "unidad";
           reasons.push(`memoria: "${mem.hint}" → ${mp.name}; el cliente pidió ${escrita} y ${mp.name} no tiene esa unidad cargada (tiene: ${mp.units.join(", ")})`);
         } else {
           reasons.push(`memoria: "${mem.hint}" → ${mp.name}; unidad ${escrita} escrita por el cliente`);
         }
       } else {
-        unit = mem.unit;
-        reasons.push(`memoria: "${mem.hint}" → ${mp.name} ${mem.unit} (confirmado por el equipo)`);
+        // "8 tomates" que el galpón pesó (1,4 KG): enseña el producto, no que 8 tomates son 8 KG
+        unit = pesada && mem.unit === "KG" && !escrita ? (l.unit && unit && unit !== "KG" ? unit : "UNIDAD") : mem.unit;
+        reasons.push(`memoria: "${mem.hint}" → ${mp.name} ${unit} (confirmado por el equipo)`);
       }
       if (quantity == null || !Number.isFinite(quantity) || quantity <= 0) quantity = mem.quantity;
     }

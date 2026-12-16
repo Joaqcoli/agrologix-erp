@@ -38,7 +38,6 @@ import LoadListPage from "@/pages/load-list";
 import StockPage from "@/pages/stock";
 import AjustesStockPage from "@/pages/ajustes-stock";
 import IntakePage from "@/pages/intake";
-import WaPendingPage from "@/pages/wa-pending";
 import BotClientesPage from "@/pages/bot-clientes";
 import CuentasCorrientesPage from "@/pages/cuentas-corrientes/index";
 import CCCustomerDetailPage from "@/pages/cuentas-corrientes/detail";
@@ -48,7 +47,6 @@ import PriceListPage from "@/pages/price-list";
 import InvoicesPage from "@/pages/invoices/index";
 import FacturasAEmitirPage from "@/pages/facturas-a-emitir";
 import MensajesAutomaticosPage from "@/pages/mensajes-automaticos";
-import CostosPage from "@/pages/costos";
 import CajaPage from "@/pages/caja/index";
 import BancosPage from "@/pages/bancos/index";
 import VendedorDashboard from "@/pages/vendedor/dashboard";
@@ -99,11 +97,10 @@ function Router() {
       <Route path="/stock" component={StockPage} />
       <Route path="/ajustes-stock" component={AjustesStockPage} />
       <Route path="/intake" component={IntakePage} />
-      <Route path="/wa-pendientes" component={WaPendingPage} />
+      <Route path="/wa-pendientes">{() => <Redirect to="/bot-clientes?ver=numeros" />}</Route>
       <Route path="/bot-clientes" component={BotClientesPage} />
       <Route path="/facturas-a-emitir" component={FacturasAEmitirPage} />
       <Route path="/configuracion/mensajes" component={MensajesAutomaticosPage} />
-      <Route path="/configuracion/costos" component={CostosPage} />
       <Route path="/cuentas-corrientes" component={CuentasCorrientesPage} />
       <Route path="/cuentas-corrientes/:id">
         {(params) => {

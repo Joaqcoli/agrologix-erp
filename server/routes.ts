@@ -16,7 +16,6 @@ import { emitirFactura, diferenciaFacturada, emitirNotaCreditoDiferencia } from 
 import { enviarNotaCreditoAuto, enviarRemitoAuto, enviarFacturaAuto, facturarTrasAprobar, aprobarEnCola, ensureMessageTemplates, DEFAULT_TEMPLATES, textoMeta, publicarPlantilla, revisarPlantillas } from "./automation";
 import { ycloudConfigured } from "./ycloud";
 import { buildBlackPotWorkbook } from "./blackpot-excel";
-import { resumenCostos } from "./costos";
 import { syncMpReport } from "./mp-report-sync";
 import { interpretOrder, aiEnabled } from "./interpret-order";
 import { interpretPurchaseReceipt } from "./interpret-purchase";
@@ -502,7 +501,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     return res.json({ keys, supabaseUrlHost: process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).hostname : null, databaseUrlHost: process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL).hostname : null });
   });
 
-  // ─── A-15: costos de automatización ───
+  // ─── A-15: consumo de IA y mensajes enviados (los informa el bot) ───
   app.post("/api/ai-usage", requireAuth, async (req, res) => {
     try {
       const b = z.object({ source: z.string(), model: z.string().nullable().optional(), inputTokens: z.number().int(), outputTokens: z.number().int(), cacheReadTokens: z.number().int().optional(), cacheWriteTokens: z.number().int().optional(), customerId: z.number().nullable().optional(), phone: z.string().nullable().optional() }).parse(req.body);
@@ -510,7 +509,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.json({ ok: true });
     } catch (e: any) { return res.status(400).json({ error: e.message }); }
   });
-  // El bot informa cada mensaje que manda (con lo que cobró YCloud) para la pantalla de costos
+  // El bot informa cada mensaje que manda (con lo que cobró YCloud): registro de envíos
   app.post("/api/wa-outbound", requireAuth, async (req, res) => {
     try {
       const b = z.object({ kind: z.string(), phone: z.string(), customerId: z.number().nullable().optional(), ycloudId: z.string().nullable().optional(), priceUsd: z.number().nullable().optional(), pricingCategory: z.string().nullable().optional(), templateName: z.string().nullable().optional(), text: z.string().nullable().optional() }).parse(req.body);
@@ -530,20 +529,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (e: any) { return res.status(400).json({ error: e.message }); }
   });
   app.get("/api/wa-estado", requireAuth, async (_req, res) => res.json(await storage.waEstadoEntregas()));
-  app.get("/api/costos", requireAuth, async (req, res) => {
-    if (!esAdmin(req.session.userRole)) return res.status(403).json({ error: "Solo administrador" });
-    try { return res.json(await resumenCostos(typeof req.query.mes === "string" ? req.query.mes : undefined)); }
-    catch (e: any) { return res.status(500).json({ error: e.message }); }
-  });
-  app.get("/api/cost-rates", requireAuth, async (_req, res) => res.json(await storage.listCostRates()));
-  app.put("/api/cost-rates/:key", requireAuth, async (req, res) => {
-    if (!esAdmin(req.session.userRole)) return res.status(403).json({ error: "Solo administrador" });
-    try {
-      const b = z.object({ value: z.number().min(0), validFrom: z.string().nullable().optional() }).parse(req.body);
-      await storage.setCostRate(req.params.key, b.value, b.validFrom ?? null);
-      return res.json({ ok: true });
-    } catch (e: any) { return res.status(400).json({ error: e.message }); }
-  });
 
   // ─── A-13: interruptores generales (remitos automáticos, facturación automática, envío de facturas) ───
   const SETTING_KEYS = ["remitos_automaticos", "facturacion_automatica", "envio_facturas"] as const;
@@ -1077,12 +1062,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     return res.json({ folio: await storage.generateOrderFolio() });
   });
 
-  // A-01: vista "Bot por cliente" (admin): lo que leyó el bot vs lo que quedó cargado, un renglón por cliente
-  app.get("/api/bot-clientes", requireAuth, async (req, res) => {
-    try {
-      const dias = Math.min(365, Math.max(1, Number(req.query.dias ?? 60) || 60));
-      return res.json(await storage.getBotPorCliente({ dias, diasResumen: 7 }));
-    } catch (e: any) { return res.status(500).json({ error: e.message }); }
+  // 16/12: "Bot por cliente": todos los clientes activos con sus teléfonos + pedidos que no se pudieron cargar solos
+  app.get("/api/bot-clientes", requireAuth, async (_req, res) => {
+    try { return res.json(await storage.getBotClientes()); }
+    catch (e: any) { return res.status(500).json({ error: e.message }); }
   });
 
   // A-01: bandeja de entrada del agente (auditoría de cada mensaje)

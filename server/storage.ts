@@ -96,6 +96,10 @@ const VENDEDOR_HIST: Record<string, Record<string, { facturacion: number; comisi
 // aparecer como palabras enteras en la leyenda, en cualquier orden. Normaliza acentos ("JOAQUIN" vs "Joaquín").
 // Ej: "JOAQUIN ALBERTO COLI | 20415442654 | VARIOS" → Joaquín Coli. 30/10: antes bastaba el primer nombre, y
 // cualquier proveedor llamado Federico se tomaba como retiro; "VIDUHEIRO SERGIO DAN" (proveedor) no matchea.
+/** Renglón del cliente normalizado para guardarlo como enseñanza (customer_product_memory.hint). */
+function normalizarHint(s: string): string {
+  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+}
 function _normName(s: string): string {
   return String(s ?? "").toUpperCase()
     .replace(/[ÁÀÄÂÃ]/g, "A").replace(/[ÉÈËÊ]/g, "E").replace(/[ÍÌÏÎ]/g, "I")
@@ -2039,6 +2043,14 @@ export const storage = {
           this.upsertCustomerMemory({ customerId, productId: newProductId, hint: raw, quantity: qtyFinal, unit: newUnit, source: hasStructuralChange ? "correccion" : "confirmacion" })
             .catch((e: any) => console.error("[memoria] no se pudo guardar:", e.message));
         }
+      } else if (hasStructuralChange && !isApproved && (item as any).rawProductName && newProductId && order) {
+        // 16/12: cada campo que se toca manda un cambio aparte. La duda se cierra con el primero, así que el segundo no enseñaba
+        // nada y quedaba guardado a medias ("8 tomates" → 1,4 UNIDAD, cuando terminó en 1,4 KG). Si este renglón ya dejó una
+        // enseñanza en ESTE pedido, se actualiza con cómo quedó.
+        const raw = (item as any).rawProductName as string;
+        const qtyFinal = patch.quantity !== undefined ? parseFloat(patch.quantity) : Number(item.quantity);
+        this.actualizarMemoriaDeRenglon({ customerId, hint: raw, desde: order.createdAt, anteriorProductId: item.productId, productId: newProductId, quantity: qtyFinal, unit: newUnit })
+          .catch((e: any) => console.error("[memoria] no se pudo actualizar:", e.message));
       }
 
       if (Object.keys(updateData).length > 0) {
@@ -5059,11 +5071,24 @@ export const storage = {
   },
 
   async upsertCustomerMemory(data: { customerId: number; productId: number; hint: string; quantity: number; unit: string; source?: string }): Promise<void> {
-    const hint = data.hint.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const hint = normalizarHint(data.hint);
     if (!hint) return;
     await db.insert(customerProductMemory)
       .values({ customerId: data.customerId, productId: data.productId, hint, quantity: String(data.quantity), unit: data.unit, source: data.source ?? "respuesta" })
       .onConflictDoUpdate({ target: [customerProductMemory.customerId, customerProductMemory.productId, customerProductMemory.hint], set: { quantity: String(data.quantity), unit: data.unit, source: data.source ?? "respuesta", updatedAt: new Date() } });
+  },
+
+  /** 16/12: segundo cambio sobre un renglón que ya enseñó algo en este pedido (ver updateOrderItem). Sin enseñanza previa no hace nada. */
+  async actualizarMemoriaDeRenglon(d: { customerId: number; hint: string; desde: Date; anteriorProductId: number | null; productId: number; quantity: number; unit: string }): Promise<void> {
+    if (d.anteriorProductId == null) return;
+    const hint = normalizarHint(d.hint);
+    const [previa] = await db.select().from(customerProductMemory).where(and(
+      eq(customerProductMemory.customerId, d.customerId), eq(customerProductMemory.hint, hint), eq(customerProductMemory.productId, d.anteriorProductId),
+      inArray(customerProductMemory.source, ["confirmacion", "correccion"]), gte(customerProductMemory.updatedAt, d.desde),
+    )).limit(1);
+    if (!previa) return;
+    if (d.productId !== d.anteriorProductId) await db.delete(customerProductMemory).where(eq(customerProductMemory.id, previa.id));
+    await this.upsertCustomerMemory({ customerId: d.customerId, productId: d.productId, hint: d.hint, quantity: d.quantity, unit: d.unit, source: "correccion" });
   },
 
   /** Última línea (cantidad y unidad) que el cliente pidió de un producto: para "como siempre". */
@@ -5151,35 +5176,9 @@ export const storage = {
   async listCostRates(): Promise<{ key: string; label: string; value: string; unit: string; validFrom: string | null; updatedAt: Date }[]> {
     return db.select().from(costRates).orderBy(asc(costRates.key)) as any;
   },
-  async setCostRate(key: string, value: number, validFrom: string | null): Promise<void> {
-    await db.update(costRates).set({ value: String(value), validFrom, updatedAt: new Date() }).where(eq(costRates.key, key));
-  },
   async costRatesMap(): Promise<Record<string, number>> {
     const rows = await this.listCostRates();
     return Object.fromEntries(rows.map((r: any) => [r.key, parseFloat(String(r.value)) || 0]));
-  },
-  /** Datos crudos de un período (UTC) para la pantalla de costos. */
-  async costRawData(fromUTC: Date, toUTC: Date) {
-    const intake = (await db.execute(drizzleSql`
-      SELECT customer_id AS "customerId", source, count(*)::int AS n, count(order_id)::int AS "conPedido",
-             COALESCE(SUM(input_tokens),0)::bigint AS "in", COALESCE(SUM(output_tokens),0)::bigint AS "out",
-             COALESCE(SUM(cache_read_tokens),0)::bigint AS "cr", COALESCE(SUM(cache_write_tokens),0)::bigint AS "cw",
-             COALESCE(SUM(CASE WHEN cache_read_tokens IS NULL THEN 1 ELSE 0 END),0)::int AS "sinCache"
-      FROM order_intake_logs WHERE created_at >= ${fromUTC} AND created_at < ${toUTC} GROUP BY 1, 2`)).rows as any[];
-    const ai = (await db.execute(drizzleSql`
-      SELECT customer_id AS "customerId", phone, source, count(*)::int AS n,
-             COALESCE(SUM(input_tokens),0)::bigint AS "in", COALESCE(SUM(output_tokens),0)::bigint AS "out",
-             COALESCE(SUM(cache_read_tokens),0)::bigint AS "cr", COALESCE(SUM(cache_write_tokens),0)::bigint AS "cw"
-      FROM ai_usage WHERE created_at >= ${fromUTC} AND created_at < ${toUTC} GROUP BY 1, 2, 3`)).rows as any[];
-    const wa = (await db.execute(drizzleSql`
-      SELECT customer_id AS "customerId", phone, kind, COALESCE(pricing_category, CASE WHEN template_name IS NOT NULL THEN 'utility' ELSE 'service' END) AS categoria,
-             count(*)::int AS n, COALESCE(SUM(price_usd),0)::float AS "precio", COALESCE(SUM(CASE WHEN price_usd IS NULL THEN 1 ELSE 0 END),0)::int AS "sinPrecio"
-      FROM wa_outbound WHERE status = 'sent' AND created_at >= ${fromUTC} AND created_at < ${toUTC} GROUP BY 1, 2, 3, 4`)).rows as any[];
-    const pedidos = (await db.execute(drizzleSql`
-      SELECT count(*)::int AS n FROM orders WHERE created_at >= ${fromUTC} AND created_at < ${toUTC} AND source IN ('whatsapp','intake') AND status <> 'cancelled'`)).rows[0] as any;
-    const contactos = (await db.execute(drizzleSql`SELECT phone, customer_id AS "customerId" FROM customer_contacts`)).rows as any[];
-    const nombres = (await db.execute(drizzleSql`SELECT id, name FROM customers`)).rows as any[];
-    return { intake, ai, wa, pedidos: Number(pedidos?.n ?? 0), contactos, nombres };
   },
 
   // ─── A-13: envíos salientes (wa_outbound) ───
@@ -5386,7 +5385,8 @@ export const storage = {
   /** Una fila por teléfono con sus mensajes. pending → status 'pending'; assigned → 'assigned' + 'processed'; ignored → 'ignored'. */
   async listWaPendingNumeros(tab: "pending" | "assigned" | "ignored") {
     const statuses = tab === "assigned" ? ["assigned", "processed"] : [tab];
-    const rows = await db.select().from(waPendingNumbers).where(inArray(waPendingNumbers.status, statuses));
+    const todos = await db.select().from(waPendingNumbers).where(inArray(waPendingNumbers.status, statuses));
+    const rows = tab === "pending" ? await this.soloPedidosSinAsignar(todos) : todos;
     const porTel = new Map<string, WaPendingNumber[]>();
     for (const r of rows) { const a = porTel.get(r.phone) ?? []; a.push(r); porTel.set(r.phone, a); }
     const fecha = (r: WaPendingNumber) => (r.receivedAt ?? r.createdAt)?.getTime() ?? 0;
@@ -5417,10 +5417,22 @@ export const storage = {
     return out.sort((a, b) => (b.ultimo?.getTime() ?? 0) - (a.ultimo?.getTime() ?? 0));
   },
 
-  /** Cantidad de teléfonos con mensajes pendientes (contador del menú). */
+  /**
+   * 16/12 (Joaquín): en "Números por asignar" van SOLO los teléfonos que mandaron un pedido y no son de ningún cliente.
+   * Los audios/adjuntos sueltos y los mensajes de números ya asignados no hay nada que asignarles.
+   */
+  async soloPedidosSinAsignar(rows: WaPendingNumber[]): Promise<WaPendingNumber[]> {
+    const pedidos = rows.filter((r) => r.reason == null || r.reason === "desconocido");
+    if (!pedidos.length) return [];
+    const conocidos = new Set((await db.select({ phone: customerContacts.phone }).from(customerContacts)
+      .where(inArray(customerContacts.phone, Array.from(new Set(pedidos.map((r) => r.phone)))))).map((c) => c.phone));
+    return pedidos.filter((r) => !conocidos.has(r.phone));
+  },
+
+  /** Cantidad de teléfonos por asignar (contador del menú): los mismos que muestra la pestaña. */
   async countWaPendingNumeros(): Promise<number> {
-    const r = await db.execute(drizzleSql`SELECT COUNT(DISTINCT phone)::int AS n FROM wa_pending_numbers WHERE status = 'pending'`);
-    return Number((r.rows[0] as any)?.n ?? 0);
+    const pend = await db.select().from(waPendingNumbers).where(eq(waPendingNumbers.status, "pending"));
+    return new Set((await this.soloPedidosSinAsignar(pend)).map((r) => r.phone)).size;
   },
 
   /**
@@ -5599,90 +5611,33 @@ export const storage = {
   },
 
   /**
-   * A-01 · "Bot por cliente": un renglón por cliente con lo que leyó el bot (order_intake_logs.source =
-   * 'whatsapp') contra lo que quedó cargado. Comparación por mensaje: si el bot creó el pedido (log.final),
-   * contra las líneas actuales de ese pedido; si no (sombra), contra el pedido cargado a mano del mismo
-   * cliente y fecha de entrega decidida (proposal.meta.deliveryDate; sin fecha, el primer pedido hasta 3 días
-   * después del mensaje). "Renglón con error" = renglón propuesto que no coincide exacto (producto, unidad y
-   * cantidad) con una línea del pedido. % acierto = (comparables − errores) / comparables.
+   * 16/12 · "Bot por cliente": todos los clientes activos en orden alfabético, con sus teléfonos de pedido y el de administración.
+   * `sinCargar`: pedidos de números YA asignados que el bot no pudo cargar (el teléfono es de varios clientes y el texto no dice
+   * para cuál, o no encontró renglones). No van en "Números por asignar", pero si no se muestran se pierden. Últimos 3 días.
    */
-  async getBotPorCliente(opts: { dias?: number; diasResumen?: number } = {}): Promise<{
-    resumen: { dias: number; pedidos: number; renglones: number; pct: number | null };
-    clientes: {
-      customerId: number; cliente: string; botActivo: boolean; pedidos: number; renglones: number; comparables: number; errores: number; dudas: number;
-      pct: number | null; ultimoPedido: string | null;
-      detalle: { fecha: string; folio: string | null; raw: string; bot: string; erp: string; duda: boolean }[];
-      contactos: { id: number; phone: string; name: string | null }[];
-      aliases: { id: number; alias: string }[];
-    }[];
+  async getBotClientes(): Promise<{
+    clientes: { customerId: number; cliente: string; botActivo: boolean; telefonoAdmin: string | null; contactos: { id: number; phone: string; name: string | null }[] }[];
+    sinCargar: { id: number; phone: string; texto: string | null; fecha: Date | null; motivo: string; clientes: string[] }[];
   }> {
-    const tz = "America/Argentina/Buenos_Aires";
-    const dias = opts.dias ?? 60;
-    const diasResumen = opts.diasResumen ?? 7;
-    const logs = (await db.execute(drizzleSql`
-      SELECT l.id, l.customer_id AS "customerId", c.name AS cliente, c.bot_activo AS "botActivo", l.proposal, l.final, l.order_id AS "orderId",
-             to_char(l.created_at AT TIME ZONE 'UTC' AT TIME ZONE ${tz}, 'YYYY-MM-DD HH24:MI') AS momento,
-             (l.created_at AT TIME ZONE 'UTC' AT TIME ZONE ${tz})::date AS dia, l.created_at AS "createdAt"
-      FROM order_intake_logs l JOIN customers c ON c.id = l.customer_id
-      WHERE l.source = 'whatsapp' AND l.created_at >= now() - make_interval(days => ${dias}::int)
-      ORDER BY l.created_at`)).rows as any[];
-    const key = (pid: number, unit: string, qty: number) => `${pid}|${unit}|${Math.round(qty * 1000) / 1000}`;
-    const fmt = (name: string | null, qty: number | null, unit: string | null) => `${name ?? "∅"} ${qty ?? "?"} ${unit ?? "?"}`;
-    type Det = { fecha: string; folio: string | null; raw: string; bot: string; erp: string; duda: boolean };
-    const porCliente = new Map<number, { customerId: number; cliente: string; botActivo: boolean; pedidos: number; renglones: number; comparables: number; errores: number; dudas: number; pct: number | null; ultimoPedido: string | null; detalle: Det[] }>();
-    const resumen = { dias: diasResumen, pedidos: 0, renglones: 0, comparables: 0, errores: 0 };
-    const limite = new Date(Date.now() - diasResumen * 86400_000);
-    for (const l of logs) {
-      const prop = (l.proposal ?? {}) as any;
-      const lines: any[] = Array.isArray(prop.lines) ? prop.lines : [];
-      if (!porCliente.has(l.customerId)) porCliente.set(l.customerId, { customerId: Number(l.customerId), cliente: l.cliente, botActivo: !!l.botActivo, pedidos: 0, renglones: 0, comparables: 0, errores: 0, dudas: 0, pct: null, ultimoPedido: null, detalle: [] });
-      const k = porCliente.get(l.customerId)!;
-      k.pedidos++; k.renglones += lines.length; k.dudas += lines.filter((x) => x.status === "duda").length; k.ultimoPedido = l.momento;
-      const enResumen = new Date(l.createdAt) >= limite;
-      if (enResumen) { resumen.pedidos++; resumen.renglones += lines.length; }
-      // Pedido contra el que se compara
-      let orderId: number | null = null; let folio: string | null = null;
-      if (l.orderId) {
-        orderId = Number(l.orderId);
-        const [o] = (await db.execute(drizzleSql`SELECT folio FROM orders WHERE id = ${orderId}`)).rows as any[]; folio = o?.folio ?? null;
-      } else {
-        const fecha: string | null = prop.meta?.deliveryDate ?? null;
-        const ord = fecha
-          ? (await db.execute(drizzleSql`SELECT id, folio FROM orders WHERE customer_id = ${l.customerId} AND status <> 'cancelled' AND order_date::date = ${fecha}::date ORDER BY id LIMIT 1`)).rows as any[]
-          : (await db.execute(drizzleSql`SELECT id, folio FROM orders WHERE customer_id = ${l.customerId} AND status <> 'cancelled' AND order_date::date >= ${l.dia}::date AND order_date::date <= ${l.dia}::date + 3 ORDER BY order_date, id LIMIT 1`)).rows as any[];
-        if (ord[0]) { orderId = Number(ord[0].id); folio = ord[0].folio; }
-      }
-      if (!orderId) continue; // sin pedido para comparar: no suma ni a comparables ni a errores
-      const items = (await db.execute(drizzleSql`SELECT oi.product_id AS "productId", p.name, oi.unit, oi.quantity::float AS qty FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ${orderId}`)).rows as any[];
-      const erpKeys = new Map<string, { name: string | null; qty: number; unit: string; productId: number | null }>();
-      for (const it of items) if (it.productId != null) erpKeys.set(key(Number(it.productId), it.unit, Number(it.qty)), { name: it.name, qty: Number(it.qty), unit: it.unit, productId: Number(it.productId) });
-      const usados = new Set<string>();
-      for (const x of lines) {
-        k.comparables++; if (enResumen) resumen.comparables++;
-        const kk = x.productId != null && x.unit && x.quantity != null ? key(x.productId, x.unit, x.quantity) : null;
-        if (kk && erpKeys.has(kk) && !usados.has(kk)) { usados.add(kk); continue; }
-        k.errores++; if (enResumen) resumen.errores++;
-        const e = items.find((it) => it.productId != null && Number(it.productId) === x.productId);
-        k.detalle.push({ fecha: l.momento, folio, raw: x.rawLine, bot: fmt(x.productName, x.quantity, x.unit), erp: e ? fmt(e.name, Number(e.qty), e.unit) : "— (no está en el pedido)", duda: x.status === "duda" });
-      }
-    }
-    // Clientes con Bot activo aunque todavía no tengan pedidos leídos
-    const activos = (await db.execute(drizzleSql`SELECT id, name FROM customers WHERE active AND bot_activo ORDER BY name`)).rows as any[];
-    for (const a of activos) if (!porCliente.has(Number(a.id))) porCliente.set(Number(a.id), { customerId: Number(a.id), cliente: a.name, botActivo: true, pedidos: 0, renglones: 0, comparables: 0, errores: 0, dudas: 0, pct: null, ultimoPedido: null, detalle: [] });
-    // Teléfonos de pedido de cada cliente de la lista
-    const ids = Array.from(porCliente.keys());
-    const contactos = ids.length ? (await db.select().from(customerContacts).where(inArray(customerContacts.customerId, ids)).orderBy(asc(customerContacts.id))) : [];
-    const aliasRows = ids.length ? (await db.select().from(customerAliases).where(inArray(customerAliases.customerId, ids)).orderBy(asc(customerAliases.id))) : [];
-    // La lista muestra SOLO los clientes elegidos (Bot activo). Los que están en sombra suman al resumen
-    // pero no aparecen hasta que se los agrega desde el desplegable (pedido de Joaquín, 12/10).
-    const clientes = Array.from(porCliente.values()).filter((k) => k.botActivo).map((k) => ({
-      ...k,
-      pct: k.comparables ? Math.round(1000 * (k.comparables - k.errores) / k.comparables) / 10 : null,
-      detalle: k.detalle.reverse(),
-      contactos: contactos.filter((c) => c.customerId === k.customerId).map((c) => ({ id: c.id, phone: c.phone, name: c.name })),
-      aliases: aliasRows.filter((a) => a.customerId === k.customerId).map((a) => ({ id: a.id, alias: a.alias })),
-    })).sort((a, b) => Number(b.botActivo) - Number(a.botActivo) || (b.ultimoPedido ?? "").localeCompare(a.ultimoPedido ?? "") || a.cliente.localeCompare(b.cliente));
-    return { resumen: { dias: diasResumen, pedidos: resumen.pedidos, renglones: resumen.renglones, pct: resumen.comparables ? Math.round(1000 * (resumen.comparables - resumen.errores) / resumen.comparables) / 10 : null }, clientes };
+    const [rows, contactos, pend] = await Promise.all([
+      db.select({ id: customers.id, name: customers.name, botActivo: customers.botActivo, phone: customers.phone }).from(customers).where(eq(customers.active, true)),
+      db.select().from(customerContacts).orderBy(asc(customerContacts.id)),
+      db.select().from(waPendingNumbers).where(and(
+        eq(waPendingNumbers.status, "pending"), inArray(waPendingNumbers.reason, ["repetido", "sin_cargar"]),
+        gte(waPendingNumbers.createdAt, new Date(Date.now() - 3 * 86400_000)),
+      )).orderBy(desc(waPendingNumbers.id)),
+    ]);
+    const nombre = new Map<number, string>(rows.map((r) => [r.id, r.name] as [number, string]));
+    return {
+      clientes: rows.map((c) => ({
+        customerId: c.id, cliente: c.name, botActivo: !!c.botActivo, telefonoAdmin: c.phone?.trim() || null,
+        contactos: contactos.filter((t) => t.customerId === c.id).map((t) => ({ id: t.id, phone: t.phone, name: t.name })),
+      })).sort((a, b) => a.cliente.localeCompare(b.cliente, "es", { sensitivity: "base" })),
+      sinCargar: pend.map((p) => ({
+        id: p.id, phone: p.phone, texto: p.messageText, fecha: p.receivedAt ?? p.createdAt, motivo: p.reason as string,
+        clientes: contactos.filter((t) => t.phone === p.phone && nombre.has(t.customerId)).map((t) => nombre.get(t.customerId)!),
+      })),
+    };
   },
 
   /** A-01: pedidos de una fecha con líneas en duda (para el aviso y el recordatorio de las 23:00). */

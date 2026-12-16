@@ -2,9 +2,31 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-15 (notas de débito/crédito en la CC de clientes; reacomodo de un cliente grande facturado con IVA adentro en nov).
+> Última actualización: 2026-12-16 ("Bot por cliente" unificada con "Números por asignar"; el bot deja de repetir dudas ya corregidas).
 
 ## Último trabajo (sep–oct 2026)
+  16-dic **"Bot por cliente" unificada y simplificada** (pedido de Joaquín: "corto y simple"). Se quitaron del menú "Números
+  por asignar" (`/wa-pendientes` redirige) y "Costos de automatización" (pantalla, `/api/costos` y `/api/cost-rates`; queda
+  `saldoYCloud` para el aviso de saldo bajo y se siguen guardando ai_usage / wa_outbound). La pantalla tiene: interruptores de
+  automatizaciones, buscador y tres pestañas. "Todos" = clientes activos en orden alfabético; "Sin teléfono" = sin teléfono de
+  PEDIDO (aunque tengan el de administración); "Números por asignar" = solo teléfonos que mandaron un pedido y no están en
+  ningún cliente (el contador del menú cuenta lo mismo). Fila: nombre, cantidad de teléfonos, interruptor. Al abrir: teléfonos
+  de pedidos y teléfono de administración (`customers.phone`), con tilde "Mismo teléfono para ambas cosas". Sin métricas,
+  errores, alias ni reglas en pantalla (las tablas siguen y el bot las usa). Aviso amarillo, solo si hay: pedidos de números ya
+  asignados que no se cargaron solos (teléfono de varios clientes sin decir para cuál, o sin renglones), últimos 3 días.
+  Los audios y adjuntos ya no aparecen en ninguna lista. Bot: un pedido de un teléfono que solo figura como administración de
+  un cliente con el bot apagado va a "Números por asignar" (antes se descartaba sin avisar).
+  16-dic **El bot deja de repetir dudas ya corregidas** (`server/interpret-order.ts`, `updateOrderItem`). Causas: (1) un
+  producto pedido por UNIDAD o ATADO que se vende por KG se marcaba siempre como duda, aunque el galpón lo pesa; (2) si el
+  equipo corregía la unidad ("apio 3 bolsas" → CAJON), la memoria volvía a poner la escrita y preguntaba de nuevo; (3) solo se
+  aprendía el primer campo tocado del renglón ("1,4 UNIDAD" cuando terminó en 1,4 KG); (4) las notas del pedido listaban
+  también los renglones que estaban bien. Ahora: UNIDAD/ATADO no es duda, BANDEJA sin cargar entra como UNIDAD, la corrección
+  del equipo se aplica si el renglón viene escrito igual, una pesada enseña el producto y no la unidad, las memorias cruzadas
+  (renglón reusado para otro producto) no se aplican, y las notas llevan solo lo dudoso. Probado sobre 204 interpretaciones
+  reales desde el 23/11 (2.467 renglones, re-validando lo ya leído, sin volver a llamar a la IA): dudas 116 → 64, pedidos con
+  alguna duda 78 → 52. Siguen en duda: producto nunca comprado, envase que el producto no tiene, KG de algo que se vende por
+  atado, cantidades vagas, cambios. Lo corregido en renglones que el bot leyó "bien" todavía no enseña nada.
+  Verificar a mano: abrir Bot por cliente y cargar los teléfonos que faltan; en los pedidos nuevos, que las notas sean cortas.
   15-dic **Notas de débito / crédito en la CC de clientes** (commit 72f1881). Comprobantes emitidos fuera del
   sistema (ARCA web, PV 1) que suman (ND) o restan (NC) en el saldo. Tablas `cc_notas` y `payment_nota_links`.
   Entran en "facturación" de todos los saldos (lista de CC, detalle, sedes, deuda de clientes del dashboard).

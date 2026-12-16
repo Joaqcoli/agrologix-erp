@@ -30,7 +30,6 @@ import {
   Banknote,
   Landmark,
   Scale,
-  PhoneIncoming,
   Eye,
   Route,
 } from "lucide-react";
@@ -55,12 +54,10 @@ const navItems = [
   { title: "Caja", url: "/caja", icon: Banknote },
   { title: "Bancos", url: "/bancos", icon: Landmark },
   { title: "Carga Pedido", url: "/intake", icon: MessageSquarePlus },
-  { title: "Números por asignar", url: "/wa-pendientes", icon: PhoneIncoming },
   { title: "Bot por cliente", url: "/bot-clientes", icon: Eye },
   { title: "Lista de Carga", url: "/load-list", icon: ClipboardList },
   { title: "Lista de Precios", url: "/price-list", icon: Tag },
   { title: "Mensajes automáticos", url: "/configuracion/mensajes", icon: MessageSquarePlus },
-  { title: "Costos de automatización", url: "/configuracion/costos", icon: Wallet },
 ];
 
 type NavItem = { title: string; url: string; icon: typeof LayoutDashboard };
@@ -70,7 +67,7 @@ export function AppSidebar({ items, roleLabel }: { items?: NavItem[]; roleLabel?
   const [location] = useLocation();
   const { user, logout } = useAuth();
   const menu = items ?? navItems;
-  // 23/11: contador de teléfonos pendientes en "Números por asignar" (solo admin/administrativo; se refresca cada minuto)
+  // 23/11: contador de números por asignar, en "Bot por cliente" (solo admin/administrativo; se refresca cada minuto)
   const { data: waCount } = useQuery<{ pendientes: number }>({
     queryKey: ["/api/wa-pending/count"],
     enabled: !items && (user?.role === "admin" || user?.role === "administrativo"),
@@ -113,7 +110,7 @@ export function AppSidebar({ items, roleLabel }: { items?: NavItem[]; roleLabel?
                       <Link href={item.url} onClick={closeOnMobile}>
                         <item.icon className="h-4 w-4 shrink-0" />
                         <span>{item.title}</span>
-                        {item.url === "/wa-pendientes" && (waCount?.pendientes ?? 0) > 0 && (
+                        {item.url === "/bot-clientes" && (waCount?.pendientes ?? 0) > 0 && (
                           <span className="ml-auto rounded-full bg-primary px-1.5 py-0 text-[10px] font-semibold leading-4 text-primary-foreground" data-testid="badge-wa-pendientes">{waCount!.pendientes}</span>
                         )}
                       </Link>
