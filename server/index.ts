@@ -106,18 +106,21 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Cada instrucción de migración ya corre en su propio try ("migration failed: …"); estos try son la red final.
   try {
     await runMigrations();
+  } catch (err) {
+    console.error("Startup error (runMigrations):", err);
+  }
+  try {
     await seedDatabase();
   } catch (err) {
-    console.error("Startup error:", err);
+    console.error("Startup error (seed):", err);
   }
-
-  // NC migrations run independently so they succeed even if runMigrations() threw
   try {
     await runNcMigrations();
   } catch (err) {
-    console.error("NC migration error:", err);
+    console.error("Startup error (runNcMigrations):", err);
   }
 
   await registerRoutes(httpServer, app);

@@ -311,6 +311,26 @@ export const storage = {
 
   async createCustomer(data: Omit<typeof customers.$inferInsert, "id" | "createdAt">): Promise<Customer> {
     const [c] = await db.insert(customers).values(data).returning();
+    // Sede nueva: entra a los grupos de precio de su familia, SOLO al crearla (después se administra desde
+    // la pantalla). Grupos de la familia = los del padre + los que tienen a TODAS las sedes activas del padre
+    // (ej. BLACK POT: el padre no es miembro, sus 11 sedes sí). Un grupo con solo algunas hermanas no cuenta.
+    if (c?.parentCustomerId) {
+      try {
+        await db.execute(drizzleSql`
+          INSERT INTO client_group_members (group_id, customer_id)
+          SELECT g.group_id, ${c.id} FROM (
+            SELECT m.group_id FROM client_group_members m WHERE m.customer_id = ${c.parentCustomerId}
+            UNION
+            SELECT m.group_id FROM client_group_members m
+            JOIN customers s ON s.id = m.customer_id
+            WHERE s.parent_customer_id = ${c.parentCustomerId} AND s.active AND s.id <> ${c.id}
+            GROUP BY m.group_id
+            HAVING count(*) = (SELECT count(*) FROM customers s2
+                               WHERE s2.parent_customer_id = ${c.parentCustomerId} AND s2.active AND s2.id <> ${c.id})
+          ) g
+          ON CONFLICT (group_id, customer_id) DO NOTHING`);
+      } catch (e: any) { console.error(`createCustomer: grupo de precio de la sede ${c.id} falló:`, e?.message ?? e); }
+    }
     return c;
   },
 

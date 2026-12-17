@@ -2,9 +2,20 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-17 (auditoría de migraciones del arranque en `docs/AUDITORIA-MIGRACIONES.md`; arreglado el bug de retenciones en la CC; Fase 0 de Impuestos).
+> Última actualización: 2026-12-17 (arranque limpio: sin arreglos de datos de una sola vez, cada migración en su try; sede nueva entra al grupo de precio de su familia).
 
 ## Último trabajo (sep–oct 2026)
+  17-dic **Arranque limpio (Fase 1 de `docs/AUDITORIA-MIGRACIONES.md`, commit HASH_PENDIENTE).** `server/migrate.ts`: se
+  borraron del arranque todos los arreglos y backfills de una sola vez del §7 (quedan en git), en `runMigrations()` y en
+  `runNcMigrations()`: los 5 pasos de costos rotos, la 910 "Comisiones", los recálculos de `orders.total`, las semillas de
+  grupos de precio por nombre, la lista de precios de mayo, los cambios de PV 1 → 4, los backfills de comisiones y de
+  facturación, entre otros. Quedó solo esquema idempotente y seeds que solo crean si falta. Cada instrucción corre en su
+  propio try y si falla loguea `migration failed: <descripción>` sin cortar las siguientes. `index.ts`: runMigrations, seed
+  y runNcMigrations en tries separados. **Grupos de precio**: dejan de mantenerse por código. Al crear un cliente que es
+  sede, entra a los grupos del padre y a los grupos que tienen a todas las sedes activas del padre (`storage.createCustomer`,
+  solo al crearla). **Dato corregido con OK de Joaquín (antes del deploy):** se sacaron de BLACK POT las 4 sedes de FOOD FOR
+  STUDY (ECEA, Felicitas, Planta, Simbron), que había metido la regla por nombre "COLEGIO" y hacían compartir precios entre
+  los dos padres. BLACK POT quedó con sus 11 sedes. Verificación: ver abajo (VERIF_PENDIENTE).
   17-dic **Auditoría de las migraciones del arranque — Fase 0 (solo lectura, no se tocó código ni datos)** →
   `docs/AUDITORIA-MIGRACIONES.md` (commit 3820637). Cada UPDATE/INSERT de `runMigrations()` convertido en SELECT y medido en
   producción con `BEGIN READ ONLY … ROLLBACK`. Resultados: (1) **hoy ningún arreglo de datos cambia nada**: todo da 0 filas,
@@ -593,12 +604,9 @@
 - **Paso 5 · Conciliar los tres sistemas paralelos** + doble conteo payments vs caja_movements (M7) — ABIERTO.
 
 ## Pendiente — Otros
-- **Migraciones del arranque (auditado el 17-dic, sin tocar):** la 846 de `migrate.ts` falla en cada arranque (`::text` en
-  columna numeric) y saltea el resto de `runMigrations()` y `seedDatabase()`. **No aplicar el arreglo de una línea.**
-  Próximo paso, cuando lo pida Joaquín: sacar del arranque todos los arreglos de una sola vez, de `runMigrations()` **y
-  de `runNcMigrations()`** (incluye los 5 pasos de costos rotos). Dejar solo lo idempotente, cada instrucción en su try con
-  log, y verificar con un snapshot de totales y saldos antes y después del deploy. A decidir: grupos de precio por código
-  (515-583) y la reparación de `orders.total` (1503). Detalle en `docs/AUDITORIA-MIGRACIONES.md` §7.
+- **Migraciones**: un arreglo de datos nuevo no va en `migrate.ts`; se corre aparte, una vez, con verificación.
+  Quedan en el arranque, sin tocar, la FK de `order_intake_logs`, que se recrea en cada arranque, y la semilla de grupos
+  de precio **borrada**: los grupos se administran desde la pantalla.
 - **Impuestos (próximo):** el bug de retenciones en la CC ya está arreglado (17-dic). Sigue la Fase 1 (Bloque A), que manda
   Joaquín. Antes, que responda las preguntas del §13
   (emisor de las 2 facturas C, saldo inicial por proveedor, si los gastos entran, plan de Supabase).
@@ -615,8 +623,8 @@
   NO resta en su CC (se cargó con el botón "+ Retención", que no anda). Si es real, cargarla desde el modal de cobro de esa
   CC como retención de Ganancias (o con "+ Retención", que desde el 17-dic ya resta en el saldo).
   Leer `docs/AUDITORIA-IMPUESTOS.md` y responder las preguntas del §13.
-- (17-dic migraciones) Leer `docs/AUDITORIA-MIGRACIONES.md` (§0 y §7). Decidir si los grupos de precio compartido se siguen
-  manteniendo por código (hoy una sede nueva de colegio entra sola en BLACK POT en cada deploy) o solo desde la pantalla.
+- (17-dic migraciones) En un pedido de una sede de BLACK POT, confirmar que los precios sugeridos ya no salen de pedidos de
+  colegios de FOOD FOR STUDY (y al revés). Al crear una sede nueva de BLACK POT, verla en Grupos de precio dentro de BLACK POT.
 - (29-oct rendimiento) Aprobar un pedido real grande desde la pantalla y confirmar que tarda ~1 s y que el remito por
   WhatsApp llega igual (cuando Meta destrabe la cuenta). Subir a YCloud la documentación que pide Meta (cuenta bloqueada
   desde el 25/10). El evento `whatsapp.message.updated` ya está suscripto en el webhook del bot (29/10, por API).

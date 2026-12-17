@@ -204,3 +204,22 @@ Verificación propuesta (la que pediste): snapshot antes y después del deploy d
 saldo de CC de cada cliente padre (`getCCSummary`), saldo de cada proveedor, `Σ avg_cost × stock` y conteos de
 `product_units`, `client_group_members` y `bank_categories`; más los logs de arranque sin "Startup error" ni "migration
 failed".
+
+---
+
+## 8. Fase 1 aplicada (17/12/2026)
+
+- Se sacaron del arranque todos los arreglos de una sola vez del §7, en las dos funciones: la 910; los 5 pasos de costos
+  de `runNcMigrations`; 1503; 1745; los bloques con bandera de A-13 y de Juan; los UPDATE de comisiones. También el
+  duplicado de notas de crédito en `runMigrations`, que ya corre primero en `runNcMigrations`.
+- Lo que queda: esquema idempotente y seeds que solo crean si falta (categorías de Bancos si la tabla está vacía,
+  `afecta_egresos` solo al crear la columna, cuentas financieras, socios, reglas Galicia, usuario Bot, `cost_rates` y
+  `app_settings` con `ON CONFLICT DO NOTHING`). También queda la FK de `order_intake_logs`, que se recrea en cada arranque
+  (es esquema; no cambia datos).
+- Cada instrucción corre con `m(desc, sql)` o `step(desc, fn)`: si falla loguea `migration failed: <desc> — <error>`
+  y sigue. Al final: `Migrations complete (N con error)`.
+- Grupos de precio: sin semillas por nombre. Al crear una sede, `storage.createCustomer` la agrega a los grupos del padre
+  y a los grupos que tienen a **todas** las sedes activas del padre. Con los datos de hoy: sede nueva de BLACK POT →
+  BLACK POT; de LUSQTOFF → LUSQTOFF; de BARTOLOME MITRE → BARTOLOME MITRE; las demás, a ninguno. Igual comparten precio
+  con su familia por `_getGroupPeerIds`.
+- Dato corregido con OK de Joaquín: se sacaron de BLACK POT las 4 sedes de FOOD FOR STUDY. Había 15 miembros y quedaron 11.
