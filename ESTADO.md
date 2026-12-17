@@ -6,7 +6,7 @@
 
 ## Último trabajo (sep–oct 2026)
   17-dic **Módulo Impuestos — Fase 0 (solo diagnóstico, no se tocó código ni datos)** → `docs/AUDITORIA-IMPUESTOS.md`
-  (commit HASH_PENDIENTE). El detalle con CUITs, nombres y montos por proveedor está en `diseno-caja/AUDITORIA-IMPUESTOS-ANEXO.md`
+  (commit 603d8c8). El detalle con CUITs, nombres y montos por proveedor está en `diseno-caja/AUDITORIA-IMPUESTOS-ANEXO.md`
   (NO se commitea). Resultados: (1) **retenciones**: la fuente única del módulo son los pagos `method='RETENCION'` con el
   impuesto en `notes` (IIBB/GANANCIAS/IVA/SIRTAC/OTRO; si no, "sin especificar"); `withholdings` no se usa. 65 retenciones
   en 2026 por $9,7M; no hay doble conteo en saldos. (2) **Bug en la CC**: "+ Retención" y "Agregar" del cuadro Retenciones
