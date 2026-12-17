@@ -5,13 +5,17 @@
 > Última actualización: 2026-12-17 (arreglado el bug de retenciones en la CC; Fase 0 del módulo Impuestos en `docs/AUDITORIA-IMPUESTOS.md`).
 
 ## Último trabajo (sep–oct 2026)
-  17-dic **Arreglado el bug de retenciones en la CC** (`cuentas-corrientes/detail.tsx`, commit HASH_FIX; §11 de
+  17-dic **Arreglado el bug de retenciones en la CC** (`cuentas-corrientes/detail.tsx`, commit c4f23d6; §11 de
   `docs/AUDITORIA-IMPUESTOS.md`). "+ Retención" y "Agregar" del cuadro Retenciones ahora crean un pago `method='RETENCION'`
   por `POST /api/payments` (el mismo camino que el modal de cobro), con el impuesto en `notes` ("IIBB", o "IIBB — observación")
   y sin remitos elegidos (el servidor lo aplica a lo más viejo). El tachito del cuadro pide confirmación y borra ese pago
   (`DELETE /api/payments/:id`). La pantalla ya no llama a `/api/withholdings`; la tabla y sus 4 filas quedan como estaban.
   Se invalidan las mismas queries que antes, más los pendientes del cliente (la retención ahora se aplica a remitos).
-  VERIFICACION_PENDIENTE
+  Verificado en producción (17-dic, usuario de verificación, cliente PRUEBA id 167, mes 12/2026): antes saldo $0, sin
+  retenciones; con una retención de prueba IIBB de $1.234 → saldo −$1.234 (detalle y resumen), retenciones $1.234, la fila
+  aparece en el cuadro como "IIBB — verificación automática"; tras borrarla → saldo $0, cuadro vacío, 0 pagos del cliente.
+  `withholdings` siguió con 4 filas / $75.516,44 todo el tiempo. El JS publicado ya no llama a `/api/withholdings`. Ojo: la CC
+  muestra saldos redondeados al peso (con $1.234,56 bajó $1.235); es el redondeo de siempre, no cambió.
   17-dic **Módulo Impuestos — Fase 0 (solo diagnóstico, no se tocó código ni datos)** → `docs/AUDITORIA-IMPUESTOS.md`
   (commit 603d8c8). El detalle con CUITs, nombres y montos por proveedor está en `diseno-caja/AUDITORIA-IMPUESTOS-ANEXO.md`
   (NO se commitea). Resultados: (1) **retenciones**: la fuente única del módulo son los pagos `method='RETENCION'` con el
@@ -575,6 +579,12 @@
 - **Paso 5 · Conciliar los tres sistemas paralelos** + doble conteo payments vs caja_movements (M7) — ABIERTO.
 
 ## Pendiente — Otros
+- **Migración rota en cada arranque (visto el 17-dic, sin tocar):** `migrate.ts:846-853` ("Restore bolsa FV items", de mayo)
+  hace `SET subtotal = (…)::text` pero `order_items.subtotal` es numeric → "column subtotal is of type numeric but
+  expression is of type text" en todos los arranques que guarda Render (desde el 13/12). Se saltea el resto de
+  `runMigrations()` (líneas 846-1095, todo ya aplicado hace meses) y `seedDatabase()` (no-op). Hoy sin daño; el riesgo es que una
+  migración nueva puesta en ese tramo nunca corra. Arreglo: quitar el `::text` (o borrar ese arreglo viejo de una sola vez) y
+  separar las migraciones nuevas en funciones con su propio try (ver `docs/AUDITORIA-IMPUESTOS.md` §5.2). Esperando OK.
 - **Impuestos (próximo):** el bug de retenciones en la CC ya está arreglado (17-dic). Sigue la Fase 1 (Bloque A), que manda
   Joaquín. Antes, que responda las preguntas del §13
   (emisor de las 2 facturas C, saldo inicial por proveedor, si los gastos entran, plan de Supabase).
