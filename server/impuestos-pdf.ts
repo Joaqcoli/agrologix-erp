@@ -6,8 +6,9 @@ import { PDFDocument } from "pdf-lib";
 import { jsPDF } from "jspdf";
 import { bajarArchivo } from "./impuestos-storage";
 
-export type FilaIndice = { fecha: string; emisor: string; comprobante: string; neto: number; iva: number; total: number; path: string | null; mime: string | null };
-export type UnirJob = { titulo: string; subtitulo: string; filas: FilaIndice[] };
+export type FilaIndice = { fecha: string; emisor: string; comprobante: string; neto: number; iva: number; total: number; path: string | null; mime: string | null; impuesto?: string };
+/** retenciones: portada con Cliente / Impuesto / Certificado / Monto en vez de neto e IVA (Bloque C). */
+export type UnirJob = { titulo: string; subtitulo: string; filas: FilaIndice[]; retenciones?: boolean };
 
 const money = (n: number) => (n < 0 ? "-$ " : "$ ") + Math.abs(n).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ddmmyyyy = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
@@ -17,7 +18,11 @@ function portada(job: UnirJob, estado: ("ok" | "falta" | "error")[]): Uint8Array
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const M = 40, W = A4.w - 2 * M;
   // 515 pt de ancho útil en A4
-  const cols = [
+  const ret = !!job.retenciones;
+  const cols = ret ? [
+    { t: "Fecha", w: 56, r: false }, { t: "Cliente", w: 170, r: false }, { t: "Impuesto", w: 70, r: false },
+    { t: "Certificado", w: 110, r: false }, { t: "Monto", w: 70, r: true }, { t: "PDF", w: W - 476, r: false },
+  ] : [
     { t: "Fecha", w: 50, r: false }, { t: "Emisor", w: 132, r: false }, { t: "Comprobante", w: 88, r: false },
     { t: "Neto", w: 64, r: true }, { t: "IVA", w: 58, r: true }, { t: "Total", w: 68, r: true }, { t: "PDF", w: W - 460, r: false },
   ];
@@ -43,7 +48,9 @@ function portada(job: UnirJob, estado: ("ok" | "falta" | "error")[]): Uint8Array
   doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(102, 107, 96);
   doc.text(job.subtitulo, M, y); y += 26;
   // Totales
-  const tot = [["Comprobantes", String(job.filas.length)], ["Neto gravado", money(sum("neto"))], ["IVA", money(sum("iva"))], ["Total", money(sum("total"))], ["Con PDF", `${conPdf} de ${job.filas.length}`]];
+  const tot = ret
+    ? [["Certificados", String(job.filas.length)], ["Total retenido", money(sum("total"))], ["Con PDF", `${conPdf} de ${job.filas.length}`]]
+    : [["Comprobantes", String(job.filas.length)], ["Neto gravado", money(sum("neto"))], ["IVA", money(sum("iva"))], ["Total", money(sum("total"))], ["Con PDF", `${conPdf} de ${job.filas.length}`]];
   let x = M;
   for (const [l, v] of tot) {
     doc.setFontSize(8); doc.setTextColor(102, 107, 96); doc.text(l.toUpperCase(), x, y);
@@ -55,22 +62,25 @@ function portada(job: UnirJob, estado: ("ok" | "falta" | "error")[]): Uint8Array
   encabezado(); filaFont();
   job.filas.forEach((f, i) => {
     if (y > A4.h - M - 20) { doc.addPage(); y = M; encabezado(); filaFont(); }
-    const vals = [ddmmyyyy(f.fecha), f.emisor, f.comprobante, money(f.neto), money(f.iva), money(f.total),
-      estado[i] === "ok" ? "Sí" : estado[i] === "falta" ? "Falta" : "Error"];
+    const pdf = estado[i] === "ok" ? "Sí" : estado[i] === "falta" ? "Falta" : "Error";
+    const vals = ret ? [ddmmyyyy(f.fecha), f.emisor, f.impuesto ?? "", f.comprobante, money(f.total), pdf]
+      : [ddmmyyyy(f.fecha), f.emisor, f.comprobante, money(f.neto), money(f.iva), money(f.total), pdf];
+    const kPdf = vals.length - 1;
     let xx = M;
     vals.forEach((v, k) => {
       const c = cols[k];
-      doc.setTextColor(k === 6 && estado[i] !== "ok" ? 176 : 30, k === 6 && estado[i] !== "ok" ? 85 : 36, k === 6 && estado[i] !== "ok" ? 63 : 32);
+      const rojo = k === kPdf && estado[i] !== "ok";
+      doc.setTextColor(rojo ? 176 : 30, rojo ? 85 : 36, rojo ? 63 : 32);
       doc.text(cabe(v, c.w - 6), c.r ? xx + c.w - 6 : xx, y, { align: c.r ? "right" : "left" });
       xx += c.w;
     });
     y += 16;
   });
-  if (!job.filas.length) { doc.setTextColor(102, 107, 96); doc.text("No hay comprobantes en este mes.", M, y); }
+  if (!job.filas.length) { doc.setTextColor(102, 107, 96); doc.text(ret ? "No hay retenciones en este mes." : "No hay comprobantes en este mes.", M, y); }
   else if (estado.some((e) => e !== "ok")) {
     y += 8; if (y > A4.h - M) { doc.addPage(); y = M; }
     doc.setFontSize(8); doc.setTextColor(102, 107, 96);
-    doc.text("PDF: \"Falta\" = el comprobante no tiene archivo cargado; \"Error\" = no se pudo agregar el archivo.", M, y);
+    doc.text(ret ? "PDF: \"Falta\" = la retención no tiene el certificado cargado; \"Error\" = no se pudo agregar el archivo." : "PDF: \"Falta\" = el comprobante no tiene archivo cargado; \"Error\" = no se pudo agregar el archivo.", M, y);
   }
   return new Uint8Array(doc.output("arraybuffer"));
 }

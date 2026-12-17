@@ -1,6 +1,7 @@
 // Impuestos (17/12/2026) — Bloque A: Resumen del mes + "Subir archivos de ARCA".
 // Bloque B: pestaña "Facturas recibidas" (lo que falta que te facturen, carga de facturas, PDF del mes),
 // "Facturas que te deben" y la línea de reclamo en la Posición de IVA.
+// Bloque C: pestaña "Retenciones" (certificados del mes, carga por PDF, PDF del mes).
 // Diseño: diseno-caja/impuestos-maqueta-v4.html. Solo admin y administrativo (el resto va a /orders).
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import { ArcaDialog } from "./arca-dialog";
 import { IMX_CSS } from "./estilos";
 import { RecibidasTab, useProveedoresMes } from "./recibidas";
 import { ConfirmarDialog } from "./confirmar-dialog";
+import { RetencionesTab } from "./retenciones";
 import { EscanerDialog } from "./escaner";
 import { listaY } from "./comun";
 
@@ -52,7 +54,7 @@ export default function ImpuestosPage() {
   const [anio, setAnio] = useState(hoy.anio);
   const [mes, setMes] = useState(hoy.mes);
   const [arcaOpen, setArcaOpen] = useState(false);
-  const [tab, setTab] = useState<"resumen" | "recibidas">("resumen");
+  const [tab, setTab] = useState<"resumen" | "recibidas" | "retenciones">("resumen");
   const [cargar, setCargar] = useState<{ files: File[]; preset?: number | null } | null>(null);
   const [foto, setFoto] = useState<File | null>(null);
   const camara = useRef<HTMLInputElement>(null);
@@ -133,7 +135,7 @@ export default function ImpuestosPage() {
             <div className="imx-seg">
               <button type="button" className={`imx-segbtn${tab === "resumen" ? " on" : ""}`} aria-current={tab === "resumen" ? "page" : undefined} onClick={() => setTab("resumen")}>Resumen</button>
               <button type="button" className={`imx-segbtn${tab === "recibidas" ? " on" : ""}`} aria-current={tab === "recibidas" ? "page" : undefined} onClick={() => setTab("recibidas")} data-testid="tab-recibidas">Facturas recibidas</button>
-              <span className="imx-segbtn off" title="Próximamente">Retenciones</span>
+              <button type="button" className={`imx-segbtn${tab === "retenciones" ? " on" : ""}`} aria-current={tab === "retenciones" ? "page" : undefined} onClick={() => setTab("retenciones")} data-testid="tab-retenciones">Retenciones</button>
             </div>
             <Link href="/invoices" className="imx-link imx-navlink">Facturas emitidas (módulo Facturas) →</Link>
           </nav>
@@ -144,6 +146,7 @@ export default function ImpuestosPage() {
             <RecibidasTab anio={anio} mes={mes} recibidos={re ? { n: re.n, total: re.total, iva: re.iva, iva105: re.iva105, iva21: re.iva21 } : undefined}
               onArchivos={(files, preset) => setCargar({ files, preset })} onFoto={() => camara.current?.click()} />
           )}
+          {tab === "retenciones" && <RetencionesTab anio={anio} mes={mes} />}
           {tab === "resumen" && (<>
 
           {/* Posición de IVA */}

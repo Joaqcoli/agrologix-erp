@@ -216,4 +216,12 @@ export const IMX_CSS = `
 .imd-scan svg{position:absolute;inset:0;width:100%;height:100%;}
 .imd-handle{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:rgba(95,128,32,.25);border:2px solid #5f8020;touch-action:none;cursor:grab;}
 @media(max-width:640px){.imd-sub{margin-left:16px;}}
+/* Bloque C: Retenciones */
+.imx-retmes{padding:20px 22px;display:flex;flex-wrap:wrap;gap:18px;align-items:center;}
+.imx-retmes-tot{flex:1 1 220px;min-width:0;}
+.imx-retmes-imp{flex:1 1 150px;min-width:0;padding:4px 0 4px 18px;border-left:1px solid #ecece8;}
+.imx-retmes-imp .v{font-family:'Bricolage Grotesque','Inter',sans-serif;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:8px;}
+.imx-imp{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap;}
+.imx-pdfgray{font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:6px;background:#f1f2ee;color:#3f443b;text-decoration:none;white-space:nowrap;}
+@media(max-width:640px){.imx-retmes-imp{flex:1 1 40%;padding-left:12px;}}
 `;

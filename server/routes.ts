@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import * as impuestos from "./impuestos";
 import * as facturar from "./impuestos-facturar";
 import * as facturasImp from "./impuestos-facturas";
+import * as retencionesImp from "./impuestos-retenciones";
 import { estadoStorage } from "./impuestos-storage";
 import { generarPdf } from "./pdf-server";
 import ExcelJS from "exceljs";
@@ -4333,6 +4334,55 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const bytes = await generarPdf({ kind: "unir", unir });
       const nombre = `${{ facturas: "facturas", combustible: "combustible", otras: "otras" }[seccion]}-${anio}-${String(mes).padStart(2, "0")}.pdf`;
       console.log(`[impuestos] PDF ${nombre}: ${unir.filas.length} comprobantes, ${bytes.length} bytes, ${Date.now() - t0} ms`);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${nombre}"`);
+      res.setHeader("Content-Length", String(bytes.length));
+      return res.end(Buffer.from(bytes));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+
+  // ─── Impuestos Bloque C: Retenciones. La retención la crea la pantalla con POST /api/payments (RETENCION),
+  // igual que "+ Retención" de la CC; acá solo se lee el certificado, se chequean duplicados y se guarda el PDF.
+  app.get("/api/impuestos/retenciones", requireImpuestos, async (req, res) => {
+    try {
+      const { anio, mes } = mesDe(req);
+      const r = await retencionesImp.retencionesMes(anio, mes);
+      return res.json({ ...r, filas: r.filas.map(({ storagePath, mime, ...f }) => f) });
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/retenciones/leer", requireImpuestos, galiciaUpload.array("files", 20), async (req: any, res) => {
+    try {
+      const files = (req.files ?? []) as any[];
+      if (!files.length) return res.status(400).json({ error: "Faltan los archivos (campo 'files')" });
+      return res.json(await retencionesImp.leerCertificados(files, req.impUserId));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/retenciones/chequear", requireImpuestos, async (req, res) => {
+    try {
+      const b = z.object({ customerId: z.number().int(), impuesto: z.enum(["IVA", "GANANCIAS", "IIBB", "SIRTAC", "OTRO"]), numero: z.string(), monto: z.number().positive(), fecha: z.string() }).parse(req.body);
+      return res.json(await retencionesImp.chequear(b));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/retenciones/vincular", requireImpuestos, async (req, res) => {
+    try {
+      const b = z.object({ archivoId: z.number().int(), paymentId: z.number().int() }).parse(req.body);
+      return res.json(await retencionesImp.vincular(b.archivoId, b.paymentId));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/retenciones/:paymentId/archivo", requireImpuestos, galiciaUpload.single("file"), async (req: any, res) => {
+    try {
+      if (!req.file?.buffer) return res.status(400).json({ error: "Falta el archivo (campo 'file')" });
+      return res.json(await retencionesImp.adjuntarAPago(idDe(req.params.paymentId), req.file, req.impUserId));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.get("/api/impuestos/retenciones/pdf-mes", requireImpuestos, async (req, res) => {
+    try {
+      const { anio, mes } = mesDe(req);
+      const t0 = Date.now();
+      const unir = await retencionesImp.jobPdfRetenciones(anio, mes);
+      const bytes = await generarPdf({ kind: "unir", unir });
+      const nombre = `retenciones-${anio}-${String(mes).padStart(2, "0")}.pdf`;
+      console.log(`[impuestos] PDF ${nombre}: ${unir.filas.length} certificados, ${bytes.length} bytes, ${Date.now() - t0} ms`);
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `attachment; filename="${nombre}"`);
       res.setHeader("Content-Length", String(bytes.length));

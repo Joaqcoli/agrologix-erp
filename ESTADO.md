@@ -2,9 +2,24 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-17 (módulo Impuestos, Bloque B: facturas recibidas, lo que falta que te facturen, carga de facturas y PDF del mes).
+> Última actualización: 2026-12-17 (módulo Impuestos, Bloque C: retenciones, carga de certificados en PDF y PDF del mes).
 
 ## Último trabajo (sep–oct 2026)
+  17-dic **Módulo Impuestos — Bloque C** (pestaña "Retenciones").
+  Pantalla como la maqueta v4: total del mes y una columna por impuesto con "de qué descuenta" (IVA baja el IVA del mes;
+  Ganancias a cuenta de Ganancias; IIBB y SIRTAC a cuenta de Ingresos Brutos; "sin especificar" aparte), zona para
+  arrastrar certificados, lista del mes con columna PDF ("Subir PDF" en los que no tienen) y "Descargar todas en un PDF"
+  (portada con Cliente / Impuesto / Certificado / Monto + los certificados, mismo job `unir` del Bloque B).
+  Fuente única: pagos `RETENCION` (las cargadas desde la CC aparecen solas). Carga por PDF (`server/impuestos-retenciones.ts`):
+  Claude lee CUIT del agente, impuesto, número, fecha y monto (tokens en `ai_usage`, source `certificado_retencion`);
+  el cliente se reconoce por CUIT (si el CUIT es compartido o no hay, se elige en la lista). Al confirmar, la pantalla
+  crea la retención con `POST /api/payments` (`method: "RETENCION"`, `notes: "<IMPUESTO> — Cert. <número>"`,
+  `orderIds: []`), lo mismo que "+ Retención", y deja el archivo en `impuestos_archivos.payment_id`. Anti-duplicado:
+  mismo archivo (sha256) o mismo cliente + mismo número de certificado → no se carga; misma retención en la CC (cliente,
+  impuesto y monto, ±7 días) → "Es esta: vincular PDF" en vez de crear otra. Al borrar la retención desde la CC, el FK
+  deja el archivo con `payment_id` NULL. La Posición de IVA ya usaba solo las de IVA (Bloque A). No se tocó la CC ni
+  `POST /api/payments`.
+  Pendiente: verificación con el usuario de verificación y el cliente PRUEBA (abajo).
   17-dic **Módulo Impuestos — Bloque B** (pestaña "Facturas recibidas", "Facturas que te deben" y línea verde del Resumen).
   **Storage** (commit 4cc9f42 + este): `server/impuestos-storage.ts` usa `SUPABASE_PROJECT_URL` y `SUPABASE_SERVICE_ROLE_KEY`
   (Secret File; `SUPABASE_URL` no se toca). Al arrancar mira que el bucket `impuestos` exista y sea privado y lo loguea
@@ -693,6 +708,10 @@
 - Cambiar contraseñas por defecto de admin y Juan; no hay "cambiar contraseña" en la UI.
 
 ## Verificaciones manuales (las hace Joaquín)
+- (17-dic Impuestos, Bloque C) Impuestos → "Retenciones": arrastrar el PDF de un certificado real que todavía no esté
+  cargado, revisar lo leído (cliente, impuesto, número, monto) y guardar; ver que baje la CC de ese cliente y aparezca con
+  "PDF". Si la retención ya estaba cargada a mano en la CC, tiene que ofrecer "Es esta: vincular PDF". En una retención
+  sin certificado, "Subir PDF". Probar "Descargar todas en un PDF". Mirarlo en el celular.
 - (17-dic Impuestos, Bloque B) Impuestos → "Facturas recibidas": revisar la tabla de proveedores contra lo que sabés
   (comprado, facturado, lo que falta). Cargar una factura en PDF de un proveedor ("+ Cargar") y una foto desde el celular
   ("Sacar foto": mover las esquinas, "Escanear"); confirmar que aparece "Ver PDF" y que "Descargar facturas del mes" trae la
