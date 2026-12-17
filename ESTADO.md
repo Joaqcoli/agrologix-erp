@@ -2,9 +2,23 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-17 (arreglado el bug de retenciones en la CC; Fase 0 del módulo Impuestos en `docs/AUDITORIA-IMPUESTOS.md`).
+> Última actualización: 2026-12-17 (auditoría de migraciones del arranque en `docs/AUDITORIA-MIGRACIONES.md`; arreglado el bug de retenciones en la CC; Fase 0 de Impuestos).
 
 ## Último trabajo (sep–oct 2026)
+  17-dic **Auditoría de las migraciones del arranque — Fase 0 (solo lectura, no se tocó código ni datos)** →
+  `docs/AUDITORIA-MIGRACIONES.md` (commit HASH_PENDIENTE). Cada UPDATE/INSERT de `runMigrations()` convertido en SELECT y medido en
+  producción con `BEGIN READ ONLY … ROLLBACK`. Resultados: (1) **hoy ningún arreglo de datos cambia nada**: todo da 0 filas,
+  salvo la 430, que reescribe 1.016 compras con el mismo total en cada deploy. (2) **Los recálculos de `orders.total`
+  (857 y 1045)** alcanzan 59 y 58 pedidos y **no cambiaría ninguno** (diferencia $0; ningún cliente con saldo abierto
+  afectado). Además la CC no usa `orders.total`. (3) La 846 falla por tipo y corta todo lo que sigue. Al menos hasta el 25/06 andaba.
+  Si se reactivara el tramo, lo único con efecto real hoy es la 910: **crearía una categoría de Bancos "Comisiones"
+  duplicada** (la original se renombró a "Comisiones MP"). (4) **Inesperado: `runNcMigrations()` (corre siempre, aparte)
+  tiene 5 arreglos de costos de mayo rotos por el mismo `::text`, que fallan en silencio**. Uno de ellos (paso 3,
+  `migrate.ts:1361`) recalcularía el `avg_cost` de 181 productos con toda la historia: un 43,5% de diferencia promedio y
+  $461.834 en stock valorizado. **No hay que "arreglarlos"; hay que sacarlos.** (5) Lo que corre en cada arranque pisaría
+  decisiones manuales futuras: reactivar unidades desactivadas (597), volver a meter clientes en grupos de precio
+  (520-583; una sede nueva de colegio entra sola en BLACK POT), renombrar comprobantes del PV 1 a PV 4 (817/829) y restaurar
+  la lista de precios de mayo si se vacía (660). Lista de qué queda en el arranque y qué sale: §7 del doc.
   17-dic **Arreglado el bug de retenciones en la CC** (`cuentas-corrientes/detail.tsx`, commit c4f23d6; §11 de
   `docs/AUDITORIA-IMPUESTOS.md`). "+ Retención" y "Agregar" del cuadro Retenciones ahora crean un pago `method='RETENCION'`
   por `POST /api/payments` (el mismo camino que el modal de cobro), con el impuesto en `notes` ("IIBB", o "IIBB — observación")
@@ -579,12 +593,12 @@
 - **Paso 5 · Conciliar los tres sistemas paralelos** + doble conteo payments vs caja_movements (M7) — ABIERTO.
 
 ## Pendiente — Otros
-- **Migración rota en cada arranque (visto el 17-dic, sin tocar):** `migrate.ts:846-853` ("Restore bolsa FV items", de mayo)
-  hace `SET subtotal = (…)::text` pero `order_items.subtotal` es numeric → "column subtotal is of type numeric but
-  expression is of type text" en todos los arranques que guarda Render (desde el 13/12). Se saltea el resto de
-  `runMigrations()` (líneas 846-1095, todo ya aplicado hace meses) y `seedDatabase()` (no-op). Hoy sin daño; el riesgo es que una
-  migración nueva puesta en ese tramo nunca corra. Arreglo: quitar el `::text` (o borrar ese arreglo viejo de una sola vez) y
-  separar las migraciones nuevas en funciones con su propio try (ver `docs/AUDITORIA-IMPUESTOS.md` §5.2). Esperando OK.
+- **Migraciones del arranque (auditado el 17-dic, sin tocar):** la 846 de `migrate.ts` falla en cada arranque (`::text` en
+  columna numeric) y saltea el resto de `runMigrations()` y `seedDatabase()`. **No aplicar el arreglo de una línea.**
+  Próximo paso, cuando lo pida Joaquín: sacar del arranque todos los arreglos de una sola vez, de `runMigrations()` **y
+  de `runNcMigrations()`** (incluye los 5 pasos de costos rotos). Dejar solo lo idempotente, cada instrucción en su try con
+  log, y verificar con un snapshot de totales y saldos antes y después del deploy. A decidir: grupos de precio por código
+  (515-583) y la reparación de `orders.total` (1503). Detalle en `docs/AUDITORIA-MIGRACIONES.md` §7.
 - **Impuestos (próximo):** el bug de retenciones en la CC ya está arreglado (17-dic). Sigue la Fase 1 (Bloque A), que manda
   Joaquín. Antes, que responda las preguntas del §13
   (emisor de las 2 facturas C, saldo inicial por proveedor, si los gastos entran, plan de Supabase).
@@ -601,6 +615,8 @@
   NO resta en su CC (se cargó con el botón "+ Retención", que no anda). Si es real, cargarla desde el modal de cobro de esa
   CC como retención de Ganancias (o con "+ Retención", que desde el 17-dic ya resta en el saldo).
   Leer `docs/AUDITORIA-IMPUESTOS.md` y responder las preguntas del §13.
+- (17-dic migraciones) Leer `docs/AUDITORIA-MIGRACIONES.md` (§0 y §7). Decidir si los grupos de precio compartido se siguen
+  manteniendo por código (hoy una sede nueva de colegio entra sola en BLACK POT en cada deploy) o solo desde la pantalla.
 - (29-oct rendimiento) Aprobar un pedido real grande desde la pantalla y confirmar que tarda ~1 s y que el remito por
   WhatsApp llega igual (cuando Meta destrabe la cuenta). Subir a YCloud la documentación que pide Meta (cuenta bloqueada
   desde el 25/10). El evento `whatsapp.message.updated` ya está suscripto en el webhook del bot (29/10, por API).
