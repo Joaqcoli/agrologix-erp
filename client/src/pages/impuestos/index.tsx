@@ -1,15 +1,21 @@
 // Impuestos (17/12/2026) — Bloque A: Resumen del mes + "Subir archivos de ARCA".
+// Bloque B: pestaña "Facturas recibidas" (lo que falta que te facturen, carga de facturas, PDF del mes),
+// "Facturas que te deben" y la línea de reclamo en la Posición de IVA.
 // Diseño: diseno-caja/impuestos-maqueta-v4.html. Solo admin y administrativo (el resto va a /orders).
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, Link } from "wouter";
 import { Layout } from "@/components/layout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/lib/auth";
 import { fmtPesos } from "@/lib/format";
-import { UploadCloud } from "lucide-react";
+import { FilePlus2, UploadCloud } from "lucide-react";
 import { ArcaDialog } from "./arca-dialog";
 import { IMX_CSS } from "./estilos";
+import { RecibidasTab, useProveedoresMes } from "./recibidas";
+import { ConfirmarDialog } from "./confirmar-dialog";
+import { EscanerDialog } from "./escaner";
+import { listaY } from "./comun";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
@@ -46,6 +52,11 @@ export default function ImpuestosPage() {
   const [anio, setAnio] = useState(hoy.anio);
   const [mes, setMes] = useState(hoy.mes);
   const [arcaOpen, setArcaOpen] = useState(false);
+  const [tab, setTab] = useState<"resumen" | "recibidas">("resumen");
+  const [cargar, setCargar] = useState<{ files: File[]; preset?: number | null } | null>(null);
+  const [foto, setFoto] = useState<File | null>(null);
+  const camara = useRef<HTMLInputElement>(null);
+  const filePick = useRef<HTMLInputElement>(null);
   const permitido = user?.role === "admin" || user?.role === "administrativo";
 
   const { data, isLoading, isError, error } = useQuery<Resumen>({
@@ -58,6 +69,7 @@ export default function ImpuestosPage() {
     },
     enabled: permitido,
   });
+  const prov = useProveedoresMes(anio, mes, permitido);
 
   if (user && !permitido) return <Redirect to="/orders" />;
 
@@ -82,6 +94,8 @@ export default function ImpuestosPage() {
     ? `Datos de ARCA del 1 al ${ddmm(arcaAl)}, con las notas de crédito ya restadas.`
     : `Lo facturado sale del sistema (facturas menos notas de crédito) hasta que subas el archivo de emitidos de ARCA. Lo recibido es de ARCA${re?.arcaAl ? ` al ${ddmm(re.arcaAl)}` : ""}.`;
   const ret = data?.retenciones;
+  const reclamo = prov.data?.totales ?? null;
+  const deben = (prov.data?.facturan ?? []).filter((f) => f.totalReclamar > 0.5).sort((a, b) => b.totalReclamar - a.totalReclamar);
   const retFilas = (ret?.porImpuesto ?? []).slice().sort((a, b) => ORDEN_RET.indexOf(a.impuesto) - ORDEN_RET.indexOf(b.impuesto));
 
   return (
@@ -102,6 +116,9 @@ export default function ImpuestosPage() {
               <select aria-label="Año" className="imx-select imx-select-sm" value={anio} onChange={(e) => setAnio(Number(e.target.value))} data-testid="select-anio">
                 {anios.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
+              <button type="button" className="imx-arcabtn" onClick={() => filePick.current?.click()} data-testid="button-cargar-factura">
+                <FilePlus2 className="h-[17px] w-[17px] imx-green" /><span>Cargar factura</span>
+              </button>
               <button type="button" className={`imx-arcabtn${(data?.pendientes ?? 0) > 0 ? " warn" : ""}`} onClick={() => setArcaOpen(true)} data-testid="button-subir-arca"
                 aria-label={(data?.pendientes ?? 0) > 0 ? "Subir archivos de ARCA, faltan categorizar comprobantes" : "Subir archivos de ARCA"}>
                 <UploadCloud className="h-[17px] w-[17px] imx-green" />
@@ -114,14 +131,20 @@ export default function ImpuestosPage() {
           {/* Secciones */}
           <nav aria-label="Secciones de Impuestos" className="imx-nav">
             <div className="imx-seg">
-              <span className="imx-segbtn on" aria-current="page">Resumen</span>
-              <span className="imx-segbtn off" title="Próximamente">Facturas recibidas</span>
+              <button type="button" className={`imx-segbtn${tab === "resumen" ? " on" : ""}`} aria-current={tab === "resumen" ? "page" : undefined} onClick={() => setTab("resumen")}>Resumen</button>
+              <button type="button" className={`imx-segbtn${tab === "recibidas" ? " on" : ""}`} aria-current={tab === "recibidas" ? "page" : undefined} onClick={() => setTab("recibidas")} data-testid="tab-recibidas">Facturas recibidas</button>
               <span className="imx-segbtn off" title="Próximamente">Retenciones</span>
             </div>
             <Link href="/invoices" className="imx-link imx-navlink">Facturas emitidas (módulo Facturas) →</Link>
           </nav>
 
           {isError && <div className="imx-card imx-error">No se pudo cargar el resumen: {(error as Error)?.message}</div>}
+
+          {tab === "recibidas" && (
+            <RecibidasTab anio={anio} mes={mes} recibidos={re ? { n: re.n, total: re.total, iva: re.iva, iva105: re.iva105, iva21: re.iva21 } : undefined}
+              onArchivos={(files, preset) => setCargar({ files, preset })} onFoto={() => camara.current?.click()} />
+          )}
+          {tab === "resumen" && (<>
 
           {/* Posición de IVA */}
           <section className="imx-card imx-posiva">
@@ -170,6 +193,17 @@ export default function ImpuestosPage() {
                       <span><i style={{ background: "#a9c46a" }} />Cubierto por retenciones · {pctRet}%</span>
                       <span><i style={{ background: "#c05e42" }} />A pagar · {pctPagar}%</span>
                     </div>
+                  </div>
+                )}
+                {reclamo && reclamo.totalReclamar > 0.5 && (
+                  <div className="imx-reclamar">
+                    <div className="tx">
+                      Te deben facturas por <strong>{fmtPesos(reclamo.totalReclamar)}</strong>: {fmtPesos(reclamo.faltaMes)} de este mes y {fmtPesos(reclamo.anteriores)} de meses anteriores.
+                      {" "}Si las conseguís, {pos!.aPagar - reclamo.ivaSuma >= 0
+                        ? <>el IVA a pagar baja a <strong>{fmtPesos(pos!.aPagar - reclamo.ivaSuma)}</strong>.</>
+                        : <>te queda un saldo a favor de <strong>{fmtPesos(reclamo.ivaSuma - pos!.aPagar)}</strong>.</>}
+                    </div>
+                    <button type="button" onClick={() => document.getElementById("imx-deben")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Ver a quién reclamar →</button>
                   </div>
                 )}
               </>
@@ -241,9 +275,54 @@ export default function ImpuestosPage() {
               )}
             </section>
           </div>
+
+          {/* Facturas que te deben */}
+          <section id="imx-deben" className="imx-card imx-sec">
+            <div className="imx-cardhead imx-pad">
+              <div>
+                <h2 className="imx-h2">Facturas que te deben</h2>
+                <p className="imx-p">Lo que les compraste y todavía no te facturaron, de este mes y de meses anteriores.</p>
+              </div>
+              <button type="button" className="imx-link" style={{ background: "none", border: 0, cursor: "pointer", fontFamily: "inherit" }} onClick={() => { setTab("recibidas"); window.scrollTo(0, 0); }}>Ver todos los proveedores →</button>
+            </div>
+            {!prov.data ? <div className="imx-pad"><Skeleton className="h-[160px] w-full rounded-xl" /></div>
+              : prov.data.antesDelCorte ? <div className="imx-empty">El seguimiento de facturas por proveedor arranca el 01/12/2026.</div>
+              : deben.length === 0 ? <div className="imx-empty">Nadie te debe facturas este mes.</div> : (
+              <div className="imx-scroll">
+                <table className="imx-t auto" style={{ minWidth: 820 }}>
+                  <thead><tr><th>Proveedor</th><th className="r">Comprado en el mes</th><th className="r">Facturado</th><th className="r">Falta este mes</th><th className="r">Meses anteriores</th><th className="r">Total a reclamar</th><th className="r">IVA que suma</th></tr></thead>
+                  <tbody>
+                    {deben.map((f) => (
+                      <tr key={f.supplierId}>
+                        <th scope="row" style={{ fontWeight: 600 }}>{f.nombre}</th>
+                        <td>{f.compradoMes ? fmtPesos(f.compradoMes) : vacio}</td>
+                        <td>{f.facturadoMes ? fmtPesos(f.facturadoMes) : vacio}</td>
+                        <td style={{ color: f.faltaMes > 0.5 ? "#b0553f" : undefined }}>{f.faltaMes > 0.5 ? fmtPesos(f.faltaMes) : vacio}</td>
+                        <td>{f.anteriores > 0.5 ? <><div className="imx-neg">{fmtPesos(f.anteriores)}</div><div className="imx-tsub">{listaY(f.anterioresDetalle.map((x) => x.nombre))}</div></> : vacio}</td>
+                        <td className="b" style={{ color: "#b0553f" }}>{fmtPesos(f.totalReclamar)}</td>
+                        <td style={{ color: "#5f8020", fontWeight: 600 }}>{fmtPesos(f.ivaSuma)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot><tr><th scope="row">Total</th>
+                    <td>{fmtPesos(deben.reduce((s, f) => s + f.compradoMes, 0))}</td><td>{fmtPesos(deben.reduce((s, f) => s + f.facturadoMes, 0))}</td>
+                    <td style={{ color: "#b0553f" }}>{fmtPesos(deben.reduce((s, f) => s + f.faltaMes, 0))}</td><td style={{ color: "#b0553f" }}>{fmtPesos(deben.reduce((s, f) => s + f.anteriores, 0))}</td>
+                    <td style={{ color: "#b0553f" }}>{fmtPesos(deben.reduce((s, f) => s + f.totalReclamar, 0))}</td><td style={{ color: "#5f8020" }}>{fmtPesos(deben.reduce((s, f) => s + f.ivaSuma, 0))}</td>
+                  </tr></tfoot>
+                </table>
+              </div>
+            )}
+          </section>
+          </>)}
         </div>
       </div>
+      <input ref={filePick} type="file" multiple accept="application/pdf,image/jpeg,image/png" hidden
+        onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ""; if (fs.length) setCargar({ files: fs }); }} />
+      <input ref={camara} type="file" accept="image/*" capture="environment" hidden
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setFoto(f); }} />
       <ArcaDialog open={arcaOpen} onOpenChange={setArcaOpen} />
+      <ConfirmarDialog files={cargar?.files ?? null} presetSupplierId={cargar?.preset ?? null} onClose={() => setCargar(null)} />
+      <EscanerDialog foto={foto} onClose={() => setFoto(null)} onListo={(pdf) => { setFoto(null); setCargar({ files: [pdf] }); }} />
     </Layout>
   );
 }

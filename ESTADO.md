@@ -2,9 +2,33 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-17 (módulo Impuestos, Bloque A: importación de ARCA, categorías aprendidas y Resumen del mes).
+> Última actualización: 2026-12-17 (módulo Impuestos, Bloque B: facturas recibidas, lo que falta que te facturen, carga de facturas y PDF del mes).
 
 ## Último trabajo (sep–oct 2026)
+  17-dic **Módulo Impuestos — Bloque B** (pestaña "Facturas recibidas", "Facturas que te deben" y línea verde del Resumen).
+  **Storage** (commit 4cc9f42 + este): `server/impuestos-storage.ts` usa `SUPABASE_PROJECT_URL` y `SUPABASE_SERVICE_ROLE_KEY`
+  (Secret File; `SUPABASE_URL` no se toca). Al arrancar mira que el bucket `impuestos` exista y sea privado y lo loguea
+  (`Storage impuestos: ...`); nunca lo crea ni lo cambia. Si no está OK no sube ni baja archivos y vuelve a mirar (solo
+  lectura, como mucho una vez por minuto). **Falta facturar** (`server/impuestos-facturar.ts`, en vivo, como la CC de
+  proveedores): desde el corte 01/12/2026, primero las imputaciones elegidas a mano (`factura_compra_links`, tabla nueva), y
+  lo facturado sin imputar del proveedor (NC restan) va a lo más viejo primero: saldo inicial al 30/11 y ajustes
+  (`proveedor_saldo_ajuste`, nota obligatoria), después las compras (`purchases.total`, con vacíos). Lo que sobra es
+  "facturado de más". Foto al cierre del mes elegido. "Falta este mes" = lo pendiente de las compras del mes; "Meses
+  anteriores" = lo pendiente de antes + saldo inicial y ajustes, con los meses abajo. IVA que suma = pendiente × mix del
+  proveedor (IVA ÷ total de sus comprobantes A de los últimos 6 meses), o 10,5/110,5 si no tiene (la tasa en el tooltip).
+  **Pantalla**: 4 tarjetas, zona para arrastrar PDFs, "Sacar foto" (jscanify + OpenCV en `client/public/vendor/jscanify`, se
+  cargan solo al abrir la cámara; 4 esquinas movibles, perspectiva, gris con umbral adaptativo suave, A4 ~150 dpi, PDF con
+  pdf-lib; "Usar la foto tal cual"), tabla de proveedores que facturan (switch "Hace factura", barra de facturado, "+ Cargar",
+  "Saldo y ajustes"; al tocar el nombre: sus facturas con "Quitar imputación" / "Re-imputar" y sus compras sin facturar),
+  "No hacen factura", "Cargar saldos iniciales" (todos juntos, al 30/11; hoy en 0), Combustible y Otras (con "Subir PDF" por
+  fila). **Cargar facturas** (`server/impuestos-facturas.ts`): sha256 anti-duplicado → Storage `AAAA/MM/<sha>.<ext>` →
+  Claude lee emisor, tipo, número e importes (una llamada; tokens en `ai_usage` source `factura_recibida`) → "Confirmar N
+  facturas" (emisor por regla o CUIT; si no, se elige y queda como regla; datos corregibles; "¿A qué compras corresponde?":
+  lo más viejo primero o elegir órdenes de compra). Si ya está en ARCA (misma clave) se agrega el archivo y quedan los importes
+  de ARCA (aviso si difieren); si no, se crea con origen PDF y `en_arca` falso hasta la próxima importación. **PDF del mes**
+  (facturas, combustible, otras): job `unir` del hilo de PDFs, portada con jsPDF (totales e índice, marca lo que no tiene
+  PDF) y los archivos por fecha con pdf-lib, de a uno. No toca compras, CC, pagos, stock, caja ni bancos.
+  Pendiente: verificación con datos reales (abajo) y Bloque C (Retenciones), que espera el OK de Joaquín.
   17-dic **Módulo Impuestos — Bloque A** (menú "Impuestos", solo admin y administrativo; el resto va a `/orders`).
   Código: `server/impuestos.ts` (parser, importación, categorías, resumen), rutas `/api/impuestos/*` en `routes.ts`,
   `client/src/pages/impuestos/` (Resumen + diálogo "Subir archivos de ARCA", diseño de la maqueta v4). Tablas nuevas, solo
@@ -645,9 +669,8 @@
 ## Pendiente — Otros
 - **Migraciones**: regla nueva: un arreglo de datos no va en `migrate.ts`; se corre aparte, una vez, con verificación.
   Menor, sin tocar: la FK de `order_intake_logs` se borra y se recrea en cada arranque (es esquema, no cambia datos).
-- **Impuestos (próximo):** el bug de retenciones en la CC ya está arreglado (17-dic). Sigue la Fase 1 (Bloque A), que manda
-  Joaquín. Antes, que responda las preguntas del §13
-  (emisor de las 2 facturas C, saldo inicial por proveedor, si los gastos entran, plan de Supabase).
+- **Impuestos (próximo):** Bloques A y B hechos. Falta el Bloque C (Retenciones), espera el OK de Joaquín. Saldos iniciales
+  al 30/11 en 0 hasta que Joaquín los tenga (pantalla "Cargar saldos iniciales" lista).
 - **Performance**: latencia por server (Render) y base (Supabase São Paulo) en regiones distintas.
   Decisión pendiente: mover el server a São Paulo. Después: `Promise.all` en `getDashboardStats`, batch en `approveOrder`.
 - **Cheques**: el pago con múltiples cheques ya existe (25-jun) y el composer multi-método (28-jun) — confirmar que cubre lo que faltaba.
@@ -657,6 +680,11 @@
 - Cambiar contraseñas por defecto de admin y Juan; no hay "cambiar contraseña" en la UI.
 
 ## Verificaciones manuales (las hace Joaquín)
+- (17-dic Impuestos, Bloque B) Impuestos → "Facturas recibidas": revisar la tabla de proveedores contra lo que sabés
+  (comprado, facturado, lo que falta). Cargar una factura en PDF de un proveedor ("+ Cargar") y una foto desde el celular
+  ("Sacar foto": mover las esquinas, "Escanear"); confirmar que aparece "Ver PDF" y que "Descargar facturas del mes" trae la
+  portada y los PDF. Probar "Elegir órdenes de compra" en una factura y después "Quitar imputación". Cuando tengas los
+  saldos al 30/11, cargarlos en "Cargar saldos iniciales". Revisar en el Resumen la línea verde y "Facturas que te deben".
 - (17-dic Impuestos, Bloque A) Entrar a Impuestos (menú, después de "Facturas a emitir") → "Subir archivos de ARCA" →
   subir los dos CSV de Mis Comprobantes (emitidos y recibidos). Tiene que decir 171 comprobantes y 16 comprobantes, y
   preguntar solo por DIAZ CAROLINA. Elegir qué es (o "Terminar después": el botón queda con "!"). Revisar que el Resumen dé

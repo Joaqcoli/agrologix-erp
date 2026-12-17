@@ -16,6 +16,7 @@ const headers = (key: string) => ({ Authorization: `Bearer ${key}`, apikey: key 
 
 /** Se llama una vez al arrancar. Loguea "Storage impuestos: ..." y deja el resultado en memoria. */
 export async function verificarBucketImpuestos(): Promise<void> {
+  ultimoChequeo = Date.now();
   const { url, key } = cfg();
   if (!/^https:\/\/[^/]+\.supabase\.co$/.test(url)) estado = { ok: false, motivo: "falta SUPABASE_PROJECT_URL (https://<proyecto>.supabase.co)" };
   else if (!key) estado = { ok: false, motivo: "falta SUPABASE_SERVICE_ROLE_KEY" };
@@ -34,14 +35,17 @@ export async function verificarBucketImpuestos(): Promise<void> {
 
 export function estadoStorage() { return estado; }
 
-function exigir() {
+let ultimoChequeo = 0;
+/** Si al arrancar no estaba OK, vuelve a mirar (solo lectura, como mucho una vez por minuto) antes de rendirse. */
+async function exigir() {
+  if (!estado.ok && Date.now() - ultimoChequeo > 60_000) { ultimoChequeo = Date.now(); await verificarBucketImpuestos(); }
   if (!estado.ok) throw new Error(`Los archivos no están disponibles: ${estado.motivo}`);
   return cfg();
 }
 
 /** Sube un archivo. Ruta AAAA/MM/<sha256>.<ext>. Si ya existe (mismo sha), no lo pisa. */
 export async function subirArchivo(path: string, buf: Buffer, mime: string): Promise<void> {
-  const { url, key } = exigir();
+  const { url, key } = await exigir();
   const r = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, {
     method: "POST", headers: { ...headers(key), "Content-Type": mime || "application/octet-stream", "x-upsert": "false" }, body: buf,
   });
@@ -52,7 +56,7 @@ export async function subirArchivo(path: string, buf: Buffer, mime: string): Pro
 }
 
 export async function bajarArchivo(path: string): Promise<Buffer> {
-  const { url, key } = exigir();
+  const { url, key } = await exigir();
   const r = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, { headers: headers(key) });
   if (!r.ok) throw new Error(`No se pudo bajar el archivo (${r.status})`);
   return Buffer.from(await r.arrayBuffer());

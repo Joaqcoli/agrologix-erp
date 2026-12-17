@@ -1145,6 +1145,10 @@ export async function runImpuestosMigrations() {
     `CREATE TABLE IF NOT EXISTS reglas_contraparte (id serial PRIMARY KEY, direccion text NOT NULL, cuit text NOT NULL, categoria text NOT NULL, supplier_id integer REFERENCES suppliers(id), customer_id integer REFERENCES customers(id), concepto text, created_by integer, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now(), CONSTRAINT reglas_contraparte_clave UNIQUE (direccion, cuit))`,
     `CREATE TABLE IF NOT EXISTS impuestos_archivos (id serial PRIMARY KEY, tipo text NOT NULL, storage_path text NOT NULL, mime text, bytes integer, sha256 text NOT NULL UNIQUE, nombre_original text, comprobante_id integer REFERENCES comprobantes_fiscales(id) ON DELETE SET NULL, payment_id integer REFERENCES payments(id) ON DELETE SET NULL, datos_leidos jsonb, user_id integer, created_at timestamp NOT NULL DEFAULT now())`,
     `CREATE TABLE IF NOT EXISTS proveedor_saldo_ajuste (id serial PRIMARY KEY, supplier_id integer NOT NULL REFERENCES suppliers(id), fecha text NOT NULL, monto numeric(14,2) NOT NULL, nota text NOT NULL, user_id integer, created_at timestamp NOT NULL DEFAULT now())`,
+    // Bloque B: imputación factura recibida → compras (solo las elegidas a mano; el resto va en vivo, lo más viejo primero)
+    `CREATE TABLE IF NOT EXISTS factura_compra_links (id serial PRIMARY KEY, comprobante_id integer NOT NULL REFERENCES comprobantes_fiscales(id) ON DELETE CASCADE, purchase_id integer NOT NULL REFERENCES purchases(id) ON DELETE CASCADE, amount_applied numeric(14,2) NOT NULL, user_id integer, created_at timestamp NOT NULL DEFAULT now(), CONSTRAINT factura_compra_links_uq UNIQUE (comprobante_id, purchase_id))`,
+    `CREATE INDEX IF NOT EXISTS factura_compra_links_purchase_idx ON factura_compra_links (purchase_id)`,
+    `CREATE INDEX IF NOT EXISTS proveedor_saldo_ajuste_supplier_idx ON proveedor_saldo_ajuste (supplier_id)`,
   ]) await m("Impuestos: " + stmt.replace(/\s+/g, " ").slice(0, 90), sql.raw(stmt));
   console.log(`Impuestos migrations complete (${migrationErrors - antes} con error).`);
 }

@@ -4,14 +4,16 @@
 // de datos) y devuelve los bytes. Se bundlea aparte en script/build.ts → dist/pdf-worker.cjs.
 import { parentPort, workerData } from "worker_threads";
 import { generateRemitoPDF, generateInvoicePDF, type RemitoData, type InvoicePdfData } from "@shared/pdf";
+import { unirPdfs, type UnirJob } from "./impuestos-pdf";
 
 export type PdfJob =
   | { kind: "remito"; data: RemitoData; hidePrecios: boolean; logoDataUrl: string | null }
-  | { kind: "invoice"; detail: InvoicePdfData; detailMode: "completo" | "agrupado"; isNotaCredito: boolean; logoDataUrl: string | null };
+  | { kind: "invoice"; detail: InvoicePdfData; detailMode: "completo" | "agrupado"; isNotaCredito: boolean; logoDataUrl: string | null }
+  | { kind: "unir"; unir: UnirJob }; // Impuestos: PDF del mes (portada + facturas), ver server/impuestos-pdf.ts
 
 (async () => {
   const job = workerData as PdfJob;
-  const bytes = job.kind === "remito"
+  const bytes = job.kind === "unir" ? (await unirPdfs(job.unir)).bytes : job.kind === "remito"
     ? await generateRemitoPDF(job.data, { hidePrecios: job.hidePrecios, output: "buffer", logoDataUrl: job.logoDataUrl ?? undefined })
     : await generateInvoicePDF(job.detail, job.detailMode, { isNotaCredito: job.isNotaCredito, output: "buffer", logoDataUrl: job.logoDataUrl ?? undefined });
   if (!bytes) throw new Error("El generador de PDF no devolvió bytes");

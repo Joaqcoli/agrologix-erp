@@ -1151,3 +1151,16 @@ export const proveedorSaldoAjuste = pgTable("proveedor_saldo_ajuste", {
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
 });
 export type ProveedorSaldoAjuste = typeof proveedorSaldoAjuste.$inferSelect;
+
+// Impuestos Bloque B (17/12/2026): imputación factura recibida → compras (mismo patrón que
+// supplier_payment_purchase_links). Solo las elegidas a mano; el resto se reparte en vivo,
+// lo más viejo primero. No toca la CC del proveedor ni las compras.
+export const facturaCompraLinks = pgTable("factura_compra_links", {
+  id: serial("id").primaryKey(),
+  comprobanteId: integer("comprobante_id").notNull().references(() => comprobantesFiscales.id, { onDelete: "cascade" }),
+  purchaseId: integer("purchase_id").notNull().references(() => purchases.id, { onDelete: "cascade" }),
+  amountApplied: numeric("amount_applied", { precision: 14, scale: 2 }).notNull(),
+  userId: integer("user_id"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+}, (t) => ({ uq: unique("factura_compra_links_uq").on(t.comprobanteId, t.purchaseId) }));
+export type FacturaCompraLink = typeof facturaCompraLinks.$inferSelect;

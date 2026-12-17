@@ -9,10 +9,11 @@ import { hasIvaOn } from "@shared/iva";
 import { Worker } from "worker_threads";
 import { generateRemitoPDF, generateInvoicePDF, type RemitoData, type InvoicePdfData } from "@shared/pdf";
 import type { PdfJob } from "./pdf-worker";
+import { unirPdfs } from "./impuestos-pdf";
 
 /** Genera el PDF en un hilo aparte (dist/pdf-worker.cjs). Si el bundle del worker no existe (desarrollo con tsx)
  *  o el hilo falla, genera en el hilo principal como antes. */
-async function generarPdf(job: PdfJob): Promise<Uint8Array> {
+export async function generarPdf(job: PdfJob): Promise<Uint8Array> {
   const candidates = [
     path.resolve(process.cwd(), "dist/pdf-worker.cjs"),
     ...(typeof __dirname !== "undefined" ? [path.resolve(__dirname, "pdf-worker.cjs")] : []),
@@ -33,6 +34,7 @@ async function generarPdf(job: PdfJob): Promise<Uint8Array> {
       console.error("[pdf] hilo aparte falló, genero en el principal:", e.message);
     }
   }
+  if (job.kind === "unir") return (await unirPdfs(job.unir)).bytes;
   const bytes = job.kind === "remito"
     ? await generateRemitoPDF(job.data, { hidePrecios: job.hidePrecios, output: "buffer", logoDataUrl: job.logoDataUrl ?? undefined })
     : await generateInvoicePDF(job.detail, job.detailMode, { isNotaCredito: job.isNotaCredito, output: "buffer", logoDataUrl: job.logoDataUrl ?? undefined });

@@ -2,6 +2,10 @@ import express, { type Express, type Request, type Response, type NextFunction }
 import { createServer, type Server } from "http";
 import * as XLSX from "xlsx";
 import * as impuestos from "./impuestos";
+import * as facturar from "./impuestos-facturar";
+import * as facturasImp from "./impuestos-facturas";
+import { estadoStorage } from "./impuestos-storage";
+import { generarPdf } from "./pdf-server";
 import ExcelJS from "exceljs";
 import * as comisionesMod from "./comisiones";
 import { storage } from "./storage";
@@ -4227,6 +4231,112 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         supplierId: z.number().int().nullish(), customerId: z.number().int().nullish(), concepto: z.string().nullish(),
       }).parse(req.body);
       return res.json(await impuestos.categorizarContraparte(b, req.impUserId));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+
+  // ─── Impuestos Bloque B: facturas recibidas, lo que falta facturar, imputación y PDF del mes ───
+  const mesDe = (req: any) => {
+    const anio = Number(req.query.anio), mes = Number(req.query.mes);
+    if (!Number.isInteger(anio) || !Number.isInteger(mes) || mes < 1 || mes > 12) throw new Error("anio y mes requeridos");
+    return { anio, mes };
+  };
+  const seccionDe = (v: any): facturasImp.Seccion => { if (v === "facturas" || v === "combustible" || v === "otras") return v; throw new Error("sección inválida"); };
+  const idDe = (v: any) => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) throw new Error("id inválido"); return n; };
+  app.get("/api/impuestos/storage", requireImpuestos, (_req, res) => res.json(estadoStorage()));
+  app.get("/api/impuestos/proveedores", requireImpuestos, async (req, res) => {
+    try { const { anio, mes } = mesDe(req); return res.json(await facturar.proveedoresMes(anio, mes)); } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.patch("/api/impuestos/proveedores/:id/hace-factura", requireImpuestos, async (req, res) => {
+    try { return res.json(await facturar.setHaceFactura(idDe(req.params.id), z.object({ valor: z.boolean() }).parse(req.body).valor)); } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.get("/api/impuestos/proveedores/:id/facturas", requireImpuestos, async (req, res) => {
+    try { return res.json(await facturar.facturasProveedor(idDe(req.params.id))); } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  // Compras con lo que les falta facturar (excluir = como si ESA factura no estuviera, para re-imputarla)
+  app.get("/api/impuestos/proveedores/:id/compras", requireImpuestos, async (req, res) => {
+    try {
+      const excluir = req.query.excluir ? idDe(req.query.excluir) : undefined;
+      const e = await facturar.estadoProveedor(idDe(req.params.id), { excluirComprobanteId: excluir });
+      return res.json({ compras: e.compras, ajustes: e.ajustes, facturadoDeMas: e.facturadoDeMas });
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.get("/api/impuestos/proveedores/:id/ajustes", requireImpuestos, async (req, res) => {
+    try { return res.json(await facturar.ajustesProveedor(idDe(req.params.id))); } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/ajustes", requireImpuestos, async (req: any, res) => {
+    try {
+      const b = z.object({ supplierId: z.number().int(), fecha: z.string(), monto: z.number(), nota: z.string() }).parse(req.body);
+      return res.json(await facturar.agregarAjuste(b, req.impUserId));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.delete("/api/impuestos/ajustes/:id", requireImpuestos, async (req, res) => {
+    try { return res.json(await facturar.borrarAjuste(idDe(req.params.id))); } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/saldos-iniciales", requireImpuestos, async (req: any, res) => {
+    try {
+      const b = z.object({ saldos: z.array(z.object({ supplierId: z.number().int(), monto: z.number().min(0) })) }).parse(req.body);
+      return res.json(await facturar.guardarSaldosIniciales(b.saldos, { dryRun: req.query.dryRun === "1", userId: req.impUserId }));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  // Imputación factura → compras. purchaseIds vacío/null = lo más viejo primero. dryRun=1 → antes/después sin escribir.
+  app.post("/api/impuestos/comprobantes/:id/imputar", requireImpuestos, async (req: any, res) => {
+    try {
+      const b = z.object({ purchaseIds: z.array(z.number().int()).nullable() }).parse(req.body);
+      return res.json(await facturar.imputar(idDe(req.params.id), b.purchaseIds, { dryRun: req.query.dryRun === "1", userId: req.impUserId }));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.delete("/api/impuestos/comprobantes/:id/imputacion", requireImpuestos, async (req, res) => {
+    try { return res.json(await facturar.quitarImputacion(idDe(req.params.id))); } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/facturas/leer", requireImpuestos, galiciaUpload.array("files", 20), async (req: any, res) => {
+    try {
+      const files = (req.files ?? []) as any[];
+      if (!files.length) return res.status(400).json({ error: "Faltan los archivos (campo 'files')" });
+      return res.json(await facturasImp.leerArchivos(files, req.impUserId));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/facturas/confirmar", requireImpuestos, async (req: any, res) => {
+    try {
+      const b = z.object({ items: z.array(facturasImp.ItemConfirmar).min(1) }).parse(req.body);
+      return res.json(await facturasImp.confirmar(b.items, { dryRun: req.query.dryRun === "1", userId: req.impUserId }));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/comprobantes/:id/archivo", requireImpuestos, galiciaUpload.single("file"), async (req: any, res) => {
+    try {
+      if (!req.file?.buffer) return res.status(400).json({ error: "Falta el archivo (campo 'file')" });
+      return res.json(await facturasImp.adjuntarArchivo(idDe(req.params.id), req.file, req.impUserId));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.get("/api/impuestos/archivos/:id", requireImpuestos, async (req, res) => {
+    try {
+      const a = await facturasImp.archivo(idDe(req.params.id));
+      if (!a) return res.status(404).json({ error: "Archivo no encontrado" });
+      res.setHeader("Content-Type", a.mime);
+      res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(a.nombre)}`);
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      return res.end(a.buffer);
+    } catch (e: any) { return res.status(500).json({ error: e.message }); }
+  });
+  app.get("/api/impuestos/comprobantes", requireImpuestos, async (req, res) => {
+    try {
+      const { anio, mes } = mesDe(req);
+      const filas = await facturasImp.comprobantesMes(anio, mes, seccionDe(req.query.seccion));
+      return res.json(filas.map(({ storagePath, ...f }) => ({ ...f, comprobante: facturasImp.nombreComprobante(f.tipo, f.puntoVenta, f.numero) })));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  // PDF del mes: portada (totales + índice) y los PDF por fecha, unidos en el hilo aparte de PDFs.
+  app.get("/api/impuestos/pdf-mes", requireImpuestos, async (req, res) => {
+    try {
+      const { anio, mes } = mesDe(req); const seccion = seccionDe(req.query.seccion);
+      const t0 = Date.now();
+      const unir = await facturasImp.jobPdfMes(anio, mes, seccion);
+      const bytes = await generarPdf({ kind: "unir", unir });
+      const nombre = `${{ facturas: "facturas", combustible: "combustible", otras: "otras" }[seccion]}-${anio}-${String(mes).padStart(2, "0")}.pdf`;
+      console.log(`[impuestos] PDF ${nombre}: ${unir.filas.length} comprobantes, ${bytes.length} bytes, ${Date.now() - t0} ms`);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${nombre}"`);
+      res.setHeader("Content-Length", String(bytes.length));
+      return res.end(Buffer.from(bytes));
     } catch (e: any) { return res.status(400).json({ error: e.message }); }
   });
 
