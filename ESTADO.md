@@ -2,9 +2,27 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-16 ("Bot por cliente" unificada con "Números por asignar"; el bot deja de repetir dudas ya corregidas).
+> Última actualización: 2026-12-17 (Fase 0 del módulo Impuestos: diagnóstico en `docs/AUDITORIA-IMPUESTOS.md`; bug de retenciones en la CC detectado, sin arreglar).
 
 ## Último trabajo (sep–oct 2026)
+  17-dic **Módulo Impuestos — Fase 0 (solo diagnóstico, no se tocó código ni datos)** → `docs/AUDITORIA-IMPUESTOS.md`
+  (commit HASH_PENDIENTE). El detalle con CUITs, nombres y montos por proveedor está en `diseno-caja/AUDITORIA-IMPUESTOS-ANEXO.md`
+  (NO se commitea). Resultados: (1) **retenciones**: la fuente única del módulo son los pagos `method='RETENCION'` con el
+  impuesto en `notes` (IIBB/GANANCIAS/IVA/SIRTAC/OTRO; si no, "sin especificar"); `withholdings` no se usa. 65 retenciones
+  en 2026 por $9,7M; no hay doble conteo en saldos. (2) **Bug en la CC**: "+ Retención" y "Agregar" del cuadro Retenciones
+  graban en `withholdings`, que no resta en el saldo; el tachito borra con el id equivocado y no borra nada. Hay 4 filas
+  ahí: 3 ya estaban también como pago; **1 de Ganancias por $30.910 (cliente 76, 15/12) no resta en su CC** → la confirma
+  Joaquín con administración, no se toca. Arreglo propuesto en la sección 11 (primer paso antes del Bloque A).
+  (3) **Emitidos**: los 166 comprobantes del PV 4 coinciden con el sistema (CAE, fecha y total); los 5 del PV 1 se emiten
+  fuera del sistema. Los totales de ARCA dan exactos. (4) **Las notas de crédito no guardan el desglose de IVA por
+  alícuota** (las 39; el IVA total sí): la NC manual calcula el desglose pero no se lo pasa a `createCreditNote`
+  (`routes.ts:3199`); se arregla en la Fase 1. (5) **Recibidos**: solo 12 de 85 proveedores tienen CUIT; 6 de 16
+  comprobantes matchean (4 proveedores) y tienen todo el IVA 10,5%; el resto son gastos y 2 facturas C de un emisor
+  desconocido. (6) Lo facturado en el mes no sigue a lo comprado en el mes → el "falta facturar" tiene que ser un saldo
+  acumulado por proveedor. El proveedor principal de huevos factura todo al 10,5%. (7) PDFs en Supabase Storage,
+  unir con `pdf-lib` en el servidor, foto a escaneo en el navegador, lectura con Claude ~US$0,01–0,02 por comprobante.
+  (8) Drift M8: `cc_notas`, `payment_nota_links` y 3 tablas más no están en `schema.ts`; `runMigrations()` es "todo o
+  nada" (si falla un statement se saltean los siguientes).
   16-dic **"Bot por cliente" unificada y simplificada** (pedido de Joaquín: "corto y simple"). Se quitaron del menú "Números
   por asignar" (`/wa-pendientes` redirige) y "Costos de automatización" (pantalla, `/api/costos` y `/api/cost-rates`; queda
   `saldoYCloud` para el aviso de saldo bajo y se siguen guardando ai_usage / wa_outbound). La pantalla tiene: interruptores de
@@ -550,6 +568,9 @@
 - **Paso 5 · Conciliar los tres sistemas paralelos** + doble conteo payments vs caja_movements (M7) — ABIERTO.
 
 ## Pendiente — Otros
+- **Impuestos (próximo):** primer paso = arreglar el bug de retenciones en la CC (`docs/AUDITORIA-IMPUESTOS.md` §11), con
+  verificación de saldo antes y después. Después la Fase 1 (Bloque A). Antes, que Joaquín responda las preguntas del §13
+  (emisor de las 2 facturas C, saldo inicial por proveedor, si los gastos entran, plan de Supabase).
 - **Performance**: latencia por server (Render) y base (Supabase São Paulo) en regiones distintas.
   Decisión pendiente: mover el server a São Paulo. Después: `Promise.all` en `getDashboardStats`, batch en `approveOrder`.
 - **Cheques**: el pago con múltiples cheques ya existe (25-jun) y el composer multi-método (28-jun) — confirmar que cubre lo que faltaba.
@@ -559,6 +580,10 @@
 - Cambiar contraseñas por defecto de admin y Juan; no hay "cambiar contraseña" en la UI.
 
 ## Verificaciones manuales (las hace Joaquín)
+- (17-dic Impuestos) Confirmar con administración la retención de Ganancias de $30.910 del 15/12 del cliente 76: hoy
+  NO resta en su CC (se cargó con el botón "+ Retención", que no anda). Si es real, cargarla desde el modal de cobro de esa
+  CC como retención de Ganancias. Hasta que se arregle el bug, **cargar las retenciones solo desde el modal de cobro**.
+  Leer `docs/AUDITORIA-IMPUESTOS.md` y responder las preguntas del §13.
 - (29-oct rendimiento) Aprobar un pedido real grande desde la pantalla y confirmar que tarda ~1 s y que el remito por
   WhatsApp llega igual (cuando Meta destrabe la cuenta). Subir a YCloud la documentación que pide Meta (cuenta bloqueada
   desde el 25/10). El evento `whatsapp.message.updated` ya está suscripto en el webhook del bot (29/10, por API).
