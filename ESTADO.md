@@ -5,7 +5,7 @@
 > Última actualización: 2026-12-17 (arranque limpio: sin arreglos de datos de una sola vez, cada migración en su try; sede nueva entra al grupo de precio de su familia).
 
 ## Último trabajo (sep–oct 2026)
-  17-dic **Arranque limpio (Fase 1 de `docs/AUDITORIA-MIGRACIONES.md`, commit HASH_PENDIENTE).** `server/migrate.ts`: se
+  17-dic **Arranque limpio (Fase 1 de `docs/AUDITORIA-MIGRACIONES.md`, commit 4639318).** `server/migrate.ts`: se
   borraron del arranque todos los arreglos y backfills de una sola vez del §7 (quedan en git), en `runMigrations()` y en
   `runNcMigrations()`: los 5 pasos de costos rotos, la 910 "Comisiones", los recálculos de `orders.total`, las semillas de
   grupos de precio por nombre, la lista de precios de mayo, los cambios de PV 1 → 4, los backfills de comisiones y de
@@ -15,7 +15,14 @@
   sede, entra a los grupos del padre y a los grupos que tienen a todas las sedes activas del padre (`storage.createCustomer`,
   solo al crearla). **Dato corregido con OK de Joaquín (antes del deploy):** se sacaron de BLACK POT las 4 sedes de FOOD FOR
   STUDY (ECEA, Felicitas, Planta, Simbron), que había metido la regla por nombre "COLEGIO" y hacían compartir precios entre
-  los dos padres. BLACK POT quedó con sus 11 sedes. Verificación: ver abajo (VERIF_PENDIENTE).
+  los dos padres. BLACK POT quedó con sus 11 sedes. Verificado en producción (17-dic): arranque con `Migrations complete (0 con error)` y
+  `NC migrations complete (0 con error en total)`, sin "migration failed" ni "Startup error". El snapshot de antes y
+  después del deploy dio idéntico en los 21 controles. Entre ellos: Σ `orders.total` y cantidad por estado (2.509
+  aprobados / $942.494.701,93; 11 borradores), saldo de los 95 clientes padre, compras y pagos de los 85 proveedores,
+  Σ avg_cost × stock y huellas de `product_units`, `products`, `stock_movements`, `purchase_items`, facturas,
+  `client_group_members` (36), `bank_categories` (48), lista de precios, comisiones y clientes. Prueba con el usuario de
+  verificación: sede de prueba bajo BLACK POT creada por API → quedó en BLACK POT (11 → 12 miembros) → borrada (vuelve a 11,
+  el cliente no existe más) → snapshot otra vez idéntico. Usuario 31 desactivado.
   17-dic **Auditoría de las migraciones del arranque — Fase 0 (solo lectura, no se tocó código ni datos)** →
   `docs/AUDITORIA-MIGRACIONES.md` (commit 3820637). Cada UPDATE/INSERT de `runMigrations()` convertido en SELECT y medido en
   producción con `BEGIN READ ONLY … ROLLBACK`. Resultados: (1) **hoy ningún arreglo de datos cambia nada**: todo da 0 filas,
@@ -604,9 +611,8 @@
 - **Paso 5 · Conciliar los tres sistemas paralelos** + doble conteo payments vs caja_movements (M7) — ABIERTO.
 
 ## Pendiente — Otros
-- **Migraciones**: un arreglo de datos nuevo no va en `migrate.ts`; se corre aparte, una vez, con verificación.
-  Quedan en el arranque, sin tocar, la FK de `order_intake_logs`, que se recrea en cada arranque, y la semilla de grupos
-  de precio **borrada**: los grupos se administran desde la pantalla.
+- **Migraciones**: regla nueva: un arreglo de datos no va en `migrate.ts`; se corre aparte, una vez, con verificación.
+  Menor, sin tocar: la FK de `order_intake_logs` se borra y se recrea en cada arranque (es esquema, no cambia datos).
 - **Impuestos (próximo):** el bug de retenciones en la CC ya está arreglado (17-dic). Sigue la Fase 1 (Bloque A), que manda
   Joaquín. Antes, que responda las preguntas del §13
   (emisor de las 2 facturas C, saldo inicial por proveedor, si los gastos entran, plan de Supabase).
