@@ -17,6 +17,7 @@ import { aiModel, aiEnabled } from "./interpret-order";
 import { subirArchivo, bajarArchivo } from "./impuestos-storage";
 import { categorizarContraparte, type Categoria } from "./impuestos";
 import { imputar, planImputacion, rangoMes } from "./impuestos-facturar";
+import { fechaISO } from "./impuestos-retenciones";
 
 const MIMES: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp" };
 export const TIPOS_NC = new Set([3, 8, 13, 53, 110, 112, 113, 114, 203, 208, 213]);
@@ -85,7 +86,7 @@ async function leerConClaude(buf: Buffer, mime: string): Promise<{ datos: DatosL
     if (response.stop_reason === "refusal") return { datos: null, error: "No se pudo leer el archivo" };
     if (!response.parsed_output) return { datos: null, error: "No se pudo leer el archivo" };
     const d = response.parsed_output as DatosLeidos;
-    return { datos: { ...d, cuitEmisor: soloDigitos(d.cuitEmisor) || null, cuitReceptor: soloDigitos(d.cuitReceptor) || null } };
+    return { datos: { ...d, fecha: fechaISO(d.fecha), cuitEmisor: soloDigitos(d.cuitEmisor) || null, cuitReceptor: soloDigitos(d.cuitReceptor) || null } };
   } catch (e: any) {
     console.error("[impuestos] lectura de factura falló:", e?.message ?? e);
     return { datos: null, error: "No se pudo leer el archivo: completá los datos a mano." };
@@ -139,9 +140,10 @@ export async function leerArchivos(files: { buffer: Buffer; originalname: string
     }
     let archivoId: number, datos: DatosLeidos | null, errorLectura: string | undefined;
     if (previo) { // ya se había subido pero no se confirmó: se reusa (sin volver a pagar la lectura)
-      archivoId = Number(previo.id); datos = previo.datos_leidos ?? null;
+      // (lo leído como certificado de retención no sirve como factura: se vuelve a leer)
+      archivoId = Number(previo.id); datos = previo.datos_leidos && !previo.datos_leidos.impuesto ? { ...previo.datos_leidos, fecha: fechaISO(previo.datos_leidos.fecha) } : null;
       if (!datos) ({ datos, error: errorLectura } = await leerConClaude(f.buffer, mime));
-      if (datos) await db.execute(sql`UPDATE impuestos_archivos SET datos_leidos = ${JSON.stringify(datos)}::jsonb WHERE id = ${archivoId}`);
+      if (datos) await db.execute(sql`UPDATE impuestos_archivos SET datos_leidos = ${JSON.stringify(datos)}::jsonb, tipo = 'FACTURA_RECIBIDA' WHERE id = ${archivoId}`);
     } else {
       const { yyyy, mm } = hoyAR();
       const path = `${yyyy}/${mm}/${sha}.${ext}`;

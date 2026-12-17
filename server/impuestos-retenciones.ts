@@ -24,6 +24,18 @@ export const normCert = (s: any) => String(s ?? "").toUpperCase().split(/[^A-Z0-
 /** "IIBB — Cert. 0004-00007733" → "0004-00007733" */
 const certDeNotas = (notes: string | null) => (String(notes ?? "").match(/Cert\.?\s*(?:n[°º.]?\s*)?([A-Za-z0-9][A-Za-z0-9\-\/]*)/i)?.[1] ?? "").trim();
 
+/** Fecha leída → "YYYY-MM-DD" (acepta también DD/MM/YYYY y DD-MM-YYYY); null si no es una fecha válida. Sin new Date(string). */
+export function fechaISO(s: any): string | null {
+  const t = String(s ?? "").trim();
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), y: number, mo: number, d: number;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else return null;
+  const dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  if (mo < 1 || mo > 12 || d < 1 || d > dim || y < 2000 || y > 2100) return null;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
 function hoyAR(): { yyyy: string; mm: string } {
   const p = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit" }).formatToParts(new Date());
   return { yyyy: p.find((x) => x.type === "year")!.value, mm: p.find((x) => x.type === "month")!.value };
@@ -96,7 +108,7 @@ async function leerConClaude(buf: Buffer, mime: string): Promise<{ datos: CertLe
     await storage.addAiUsage({ source: "certificado_retencion", model, inputTokens: u?.input_tokens ?? 0, outputTokens: u?.output_tokens ?? 0, cacheReadTokens: u?.cache_read_input_tokens ?? 0, cacheWriteTokens: u?.cache_creation_input_tokens ?? 0 }).catch(() => {});
     if (!response.parsed_output) return { datos: null, error: "No se pudo leer el certificado" };
     const d = response.parsed_output as CertLeido;
-    return { datos: { ...d, cuitAgente: soloDigitos(d.cuitAgente) || null, cuitRetenido: soloDigitos(d.cuitRetenido) || null } };
+    return { datos: { ...d, fecha: fechaISO(d.fecha), cuitAgente: soloDigitos(d.cuitAgente) || null, cuitRetenido: soloDigitos(d.cuitRetenido) || null } };
   } catch (e: any) {
     console.error("[impuestos] lectura de certificado falló:", e?.message ?? e);
     return { datos: null, error: "No se pudo leer el certificado: completá los datos a mano." };
@@ -125,7 +137,7 @@ export async function leerCertificados(files: { buffer: Buffer; originalname: st
     }
     let archivoId: number, datos: CertLeido | null, errorLectura: string | undefined;
     if (previo) {
-      archivoId = Number(previo.id); datos = previo.datos_leidos?.impuesto ? previo.datos_leidos : null;
+      archivoId = Number(previo.id); datos = previo.datos_leidos?.impuesto ? { ...previo.datos_leidos, fecha: fechaISO(previo.datos_leidos.fecha) } : null;
       if (!datos) { ({ datos, error: errorLectura } = await leerConClaude(f.buffer, mime)); if (datos) await db.execute(sql`UPDATE impuestos_archivos SET datos_leidos = ${JSON.stringify(datos)}::jsonb, tipo = 'RETENCION' WHERE id = ${archivoId}`); }
     } else {
       const { yyyy, mm } = hoyAR();
