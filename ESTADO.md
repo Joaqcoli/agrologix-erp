@@ -6,7 +6,7 @@
 
 ## Último trabajo (sep–oct 2026)
   17-dic **Auditoría de las migraciones del arranque — Fase 0 (solo lectura, no se tocó código ni datos)** →
-  `docs/AUDITORIA-MIGRACIONES.md` (commit HASH_PENDIENTE). Cada UPDATE/INSERT de `runMigrations()` convertido en SELECT y medido en
+  `docs/AUDITORIA-MIGRACIONES.md` (commit 3820637). Cada UPDATE/INSERT de `runMigrations()` convertido en SELECT y medido en
   producción con `BEGIN READ ONLY … ROLLBACK`. Resultados: (1) **hoy ningún arreglo de datos cambia nada**: todo da 0 filas,
   salvo la 430, que reescribe 1.016 compras con el mismo total en cada deploy. (2) **Los recálculos de `orders.total`
   (857 y 1045)** alcanzan 59 y 58 pedidos y **no cambiaría ninguno** (diferencia $0; ningún cliente con saldo abierto
