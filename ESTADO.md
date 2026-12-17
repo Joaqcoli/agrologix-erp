@@ -19,7 +19,20 @@
   impuesto y monto, ±7 días) → "Es esta: vincular PDF" en vez de crear otra. Al borrar la retención desde la CC, el FK
   deja el archivo con `payment_id` NULL. La Posición de IVA ya usaba solo las de IVA (Bloque A). No se tocó la CC ni
   `POST /api/payments`.
-  Pendiente: verificación con el usuario de verificación y el cliente PRUEBA (abajo).
+  Commits be764b6 y 8104abd (la fecha leída se normaliza a YYYY-MM-DD: Claude la devolvió como DD/MM/YYYY; también en
+  la lectura de facturas). **Verificado en producción (17-dic, usuario de verificación, después desactivado; cliente PRUEBA):**
+  (1) saldo de PRUEBA 0. (2) Certificado de prueba IIBB de $1.250 cargado por PDF por el mismo camino que la pantalla
+  (leer → chequear → `POST /api/payments` RETENCION → vincular): el saldo bajó exactamente $1.250, la CC muestra
+  "IIBB — Cert. 9999-00000001", aparece en Retenciones con "PDF" y en el Resumen dentro de IIBB (las de IVA no cambiaron).
+  (3) Mismo archivo otra vez → "ya está cargado"; otro archivo con el mismo número → bloqueado; mismo impuesto y monto con
+  otro número a 3 días → ofrece "Es esta"; un segundo PDF a la misma retención → rechazado. PDF del mes: 2 páginas
+  (portada + el certificado), 0,007 MB, ~1 s. (4) Borrada con `DELETE /api/payments/:id` (lo que usa la CC): saldo igual
+  al centavo, pagos de PRUEBA idénticos, los 2 archivos quedaron con `payment_id` NULL. Snapshot general antes/después:
+  idéntico. Lectura: ~5 s y ~2.900 tokens de entrada por certificado.
+  En la primera corrida, antes del arreglo, el script de verificación (no la pantalla, que exige la fecha) creó una
+  retención de PRUEBA con fecha "17/12/2026" porque `POST /api/payments` no valida el formato de la fecha (eso ya era así);
+  se borró en el mismo script y el snapshot dio idéntico. Quedan 2 archivos de prueba sin vincular en Storage
+  (`impuestos_archivos` 1 y 2).
   17-dic **Módulo Impuestos — Bloque B** (pestaña "Facturas recibidas", "Facturas que te deben" y línea verde del Resumen).
   **Storage** (commit 4cc9f42 + este): `server/impuestos-storage.ts` usa `SUPABASE_PROJECT_URL` y `SUPABASE_SERVICE_ROLE_KEY`
   (Secret File; `SUPABASE_URL` no se toca). Al arrancar mira que el bucket `impuestos` exista y sea privado y lo loguea
@@ -706,6 +719,8 @@
 - **Auditoría (no críticos)**: M8 schema drift (`obligacion_pagos` solo en migrate.ts) · M5 timing async ·
   C2 ledger mezcla kg y bultos · menores (storage.ts ~5.7k líneas, bundle sin code-splitting, `/debug`, console.logs).
 - Cambiar contraseñas por defecto de admin y Juan; no hay "cambiar contraseña" en la UI.
+- `POST /api/payments` acepta cualquier texto como fecha (no valida YYYY-MM-DD). Las pantallas mandan bien la fecha;
+  visto el 17-dic al verificar Impuestos, Bloque C. No se tocó.
 
 ## Verificaciones manuales (las hace Joaquín)
 - (17-dic Impuestos, Bloque C) Impuestos → "Retenciones": arrastrar el PDF de un certificado real que todavía no esté
