@@ -7,6 +7,7 @@ import { registerRoutes, botBearerAuth } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { runMigrations, runNcMigrations, runImpuestosMigrations } from "./migrate";
+import { verificarBucketImpuestos } from "./impuestos-storage";
 import { seedDatabase } from "./seed";
 import { pool, connectionString } from "./db";
 import { syncMpReport } from "./mp-report-sync";
@@ -127,6 +128,8 @@ app.use((req, res, next) => {
   } catch (err) {
     console.error("Startup error (runImpuestosMigrations):", err);
   }
+  // No bloquea el arranque: el resultado queda logueado ("Storage impuestos: ...") y en memoria
+  verificarBucketImpuestos().catch((err) => console.error("Startup error (Storage impuestos):", err));
 
   await registerRoutes(httpServer, app);
 
