@@ -39,7 +39,7 @@
   baja, y eligiendo las de diciembre quedan en 0 y el saldo queda más alto; el total pendiente es el mismo en los dos casos.
   Snapshot antes y después (CC de proveedores y clientes, compras, pedidos, stock, facturas y el resto): idéntico en los 21
   controles; 0 imputaciones, 0 archivos y 0 ajustes escritos. PDF de "otras" de diciembre: 1 página (portada con las 8, ninguna
-  con PDF todavía), 0,008 MB, ~1 s. La portada salía con columnas cortadas: arreglada (este commit). No se probó subir un
+  con PDF todavía), 0,008 MB, ~1 s. La portada salía con columnas cortadas: arreglada en 1f11ca8 y vuelta a bajar de producción (8 filas, "Falta" en las 8). No se probó subir un
   archivo ni la lectura con Claude (escribiría en Storage): la primera factura que cargue Joaquín es la prueba.
   Pendiente: Bloque C (Retenciones), que espera el OK de Joaquín.
   17-dic **Módulo Impuestos — Bloque A** (menú "Impuestos", solo admin y administrativo; el resto va a `/orders`).
