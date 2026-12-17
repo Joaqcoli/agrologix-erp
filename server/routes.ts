@@ -1,6 +1,7 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import { createServer, type Server } from "http";
 import * as XLSX from "xlsx";
+import * as impuestos from "./impuestos";
 import ExcelJS from "exceljs";
 import * as comisionesMod from "./comisiones";
 import { storage } from "./storage";
@@ -3208,6 +3209,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         ivaAmount: String(totalIVA.toFixed(2)),
         condicionIvaReceptorId: condicion,
         description: `NC de ${invoice.invoiceNumber}`,
+        // Desglose por alícuota (17/12/2026): los mismos importes que se mandaron a ARCA en `Iva`.
+        neto105: neto105.toFixed(2), iva105: iva105.toFixed(2), neto21: neto21.toFixed(2), iva21: iva21.toFixed(2),
       });
 
       // Clear invoice number from order so it can be re-invoiced
@@ -4187,6 +4190,46 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // ─── Bank Categories ─────────────────────────────────────────────────────────
   // ─── Lector Galicia (paso 6): subir extracto CSV/XLSX ────────────────────────
+  // ─── Impuestos (17/12/2026, Bloque A) — solo admin y administrativo ─────────────
+  // Lectura sobre todo el sistema; escribe solo en sus tablas (ver server/impuestos.ts).
+  const requireImpuestos = async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.session.userId) return res.status(401).json({ error: "Not authenticated" });
+    const u = await storage.getUserById(req.session.userId);
+    if (!u || !["admin", "administrativo"].includes(u.role)) return res.status(403).json({ error: "Forbidden" });
+    (req as any).impUserId = u.id;
+    next();
+  };
+  app.get("/api/impuestos/resumen", requireImpuestos, async (req, res) => {
+    try {
+      const anio = Number(req.query.anio), mes = Number(req.query.mes);
+      if (!Number.isInteger(anio) || !Number.isInteger(mes) || mes < 1 || mes > 12) return res.status(400).json({ error: "anio y mes requeridos" });
+      return res.json(await impuestos.resumenMes(anio, mes));
+    } catch (e: any) { return res.status(500).json({ error: e.message }); }
+  });
+  app.get("/api/impuestos/pendientes", requireImpuestos, async (_req, res) => {
+    try { return res.json(await impuestos.pendientes()); } catch (e: any) { return res.status(500).json({ error: e.message }); }
+  });
+  // Subir un archivo de Mis Comprobantes. dryRun=1 → solo calcula (no escribe nada).
+  app.post("/api/impuestos/arca/importar", requireImpuestos, galiciaUpload.single("file"), async (req: any, res) => {
+    try {
+      if (!req.file?.buffer) return res.status(400).json({ error: "Falta el archivo (campo 'file')" });
+      const d = String(req.query.direccion ?? "").toUpperCase();
+      const direccionEsperada = d === "EMITIDO" || d === "RECIBIDO" ? d : undefined;
+      const dryRun = req.query.dryRun === "1";
+      return res.json(await impuestos.importarArca(req.file.buffer, { direccionEsperada, nombreArchivo: req.file.originalname, dryRun, userId: req.impUserId }));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+  app.post("/api/impuestos/categorizar", requireImpuestos, async (req: any, res) => {
+    try {
+      const b = z.object({
+        direccion: z.enum(["EMITIDO", "RECIBIDO"]), cuit: z.string(),
+        categoria: z.enum(["MERCADERIA", "COMBUSTIBLE", "OTRA", "EXCLUIDA", "VENTA"]),
+        supplierId: z.number().int().nullish(), customerId: z.number().int().nullish(), concepto: z.string().nullish(),
+      }).parse(req.body);
+      return res.json(await impuestos.categorizarContraparte(b, req.impUserId));
+    } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
+
   app.post("/api/galicia/upload", requireAuth, galiciaUpload.single("file"), async (req: any, res) => {
     try {
       if (!req.file?.buffer) return res.status(400).json({ error: "Falta el archivo (campo 'file')" });

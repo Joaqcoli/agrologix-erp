@@ -32,6 +32,7 @@ import {
   Scale,
   Eye,
   Route,
+  Percent,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +52,7 @@ const navItems = [
   { title: "Recorridos", url: "/recorridos", icon: Route },
   { title: "Facturas", url: "/invoices", icon: Receipt },
   { title: "Facturas a emitir", url: "/facturas-a-emitir", icon: Receipt },
+  { title: "Impuestos", url: "/impuestos", icon: Percent },
   { title: "Caja", url: "/caja", icon: Banknote },
   { title: "Bancos", url: "/bancos", icon: Landmark },
   { title: "Carga Pedido", url: "/intake", icon: MessageSquarePlus },
@@ -97,7 +99,7 @@ export function AppSidebar({ items, roleLabel }: { items?: NavItem[]; roleLabel?
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {menu.filter((item) => !(user?.role === "administrativo" && item.url === "/")).map((item) => {
+              {menu.filter((item) => !(user?.role === "administrativo" && item.url === "/") && (item.url !== "/impuestos" || user?.role === "admin" || user?.role === "administrativo")).map((item) => {
                 const isActive = location === item.url || (item.url !== "/" && location.startsWith(item.url));
                 return (
                   <SidebarMenuItem key={item.title}>

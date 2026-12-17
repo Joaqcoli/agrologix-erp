@@ -92,6 +92,8 @@ export const suppliers = pgTable("suppliers", {
   notes: text("notes"),
   ccType: text("cc_type").default("por_saldo"),
   active: boolean("active").notNull().default(true),
+  // Impuestos (17/12/2026): ¿nos factura? NULL = sin definir. Pasa a true solo al importar sus comprobantes de ARCA.
+  haceFactura: boolean("hace_factura"),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
 });
 
@@ -1032,3 +1034,120 @@ export const obligacionPagos = pgTable("obligacion_pagos", {
 });
 export type ObligacionPago = typeof obligacionPagos.$inferSelect;
 export type InsertObligacionPago = typeof obligacionPagos.$inferInsert;
+
+
+// ─── Notas de débito / crédito de la CC (15/12/2026; tabla creada en migrate.ts) ──
+// Comprobantes emitidos fuera del sistema. ND suma a la CC, NC resta.
+export const ccNotas = pgTable("cc_notas", {
+  id: serial("id").primaryKey(),
+  customerId: integer("customer_id").notNull().references(() => customers.id),
+  tipo: text("tipo").notNull(),                 // "ND" | "NC"
+  fecha: text("fecha").notNull(),               // YYYY-MM-DD
+  numero: text("numero").notNull(),
+  concepto: text("concepto"),
+  total: numeric("total", { precision: 14, scale: 2 }).notNull(),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+});
+export type CcNota = typeof ccNotas.$inferSelect;
+
+// ─── Impuestos (17/12/2026) ─────────────────────────────────────────────────────
+// Módulo de lectura: ninguna de estas tablas toca compras, CC ni pagos.
+
+/** Un comprobante emitido o recibido (de ARCA, de un PDF o cargado a mano). Importes CON SIGNO: las NC restan. */
+export const comprobantesFiscales = pgTable("comprobantes_fiscales", {
+  id: serial("id").primaryKey(),
+  direccion: text("direccion").notNull(),                 // "EMITIDO" | "RECIBIDO"
+  fecha: text("fecha").notNull(),                         // YYYY-MM-DD
+  tipo: integer("tipo").notNull(),                        // código ARCA (1 FC A, 3 NC A, 6 FC B, 11 FC C, 81 tique A…)
+  puntoVenta: integer("punto_venta").notNull(),
+  numero: integer("numero").notNull(),
+  cae: text("cae"),
+  tipoDoc: integer("tipo_doc"),                           // documento de la contraparte (80 CUIT, 99/0 consumidor final)
+  cuitContraparte: text("cuit_contraparte").notNull().default(""),
+  nombreContraparte: text("nombre_contraparte"),
+  neto105: numeric("neto_105", { precision: 14, scale: 2 }).notNull().default("0"),
+  iva105: numeric("iva_105", { precision: 14, scale: 2 }).notNull().default("0"),
+  neto21: numeric("neto_21", { precision: 14, scale: 2 }).notNull().default("0"),
+  iva21: numeric("iva_21", { precision: 14, scale: 2 }).notNull().default("0"),
+  netoOtros: numeric("neto_otros", { precision: 14, scale: 2 }).notNull().default("0"),   // 0 %, 2,5 %, 5 %, 27 %
+  ivaOtros: numeric("iva_otros", { precision: 14, scale: 2 }).notNull().default("0"),
+  noGravado: numeric("no_gravado", { precision: 14, scale: 2 }).notNull().default("0"),
+  exento: numeric("exento", { precision: 14, scale: 2 }).notNull().default("0"),
+  otrosTributos: numeric("otros_tributos", { precision: 14, scale: 2 }).notNull().default("0"),
+  totalIva: numeric("total_iva", { precision: 14, scale: 2 }).notNull().default("0"),
+  total: numeric("total", { precision: 14, scale: 2 }).notNull().default("0"),
+  categoria: text("categoria"),   // MERCADERIA | COMBUSTIBLE | OTRA | EXCLUIDA | VENTA | CONSUMIDOR_FINAL | NULL = por categorizar
+  concepto: text("concepto"),
+  supplierId: integer("supplier_id").references(() => suppliers.id),
+  customerId: integer("customer_id").references(() => customers.id),
+  invoiceId: integer("invoice_id"),
+  creditNoteId: integer("credit_note_id"),
+  origen: text("origen").notNull().default("ARCA"),       // ARCA | PDF | MANUAL
+  enArca: boolean("en_arca").notNull().default(false),
+  aviso: text("aviso"),                                   // p. ej. los importes de ARCA difieren de lo leído del PDF
+  importacionId: integer("importacion_id"),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (t) => ({ clave: unique("comprobantes_fiscales_clave").on(t.direccion, t.cuitContraparte, t.tipo, t.puntoVenta, t.numero) }));
+export type ComprobanteFiscal = typeof comprobantesFiscales.$inferSelect;
+
+/** Lo que el sistema aprende: CUIT + dirección → categoría, proveedor/cliente y concepto. */
+export const reglasContraparte = pgTable("reglas_contraparte", {
+  id: serial("id").primaryKey(),
+  direccion: text("direccion").notNull(),
+  cuit: text("cuit").notNull(),
+  categoria: text("categoria").notNull(),
+  supplierId: integer("supplier_id").references(() => suppliers.id),
+  customerId: integer("customer_id").references(() => customers.id),
+  concepto: text("concepto"),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+}, (t) => ({ clave: unique("reglas_contraparte_clave").on(t.direccion, t.cuit) }));
+export type ReglaContraparte = typeof reglasContraparte.$inferSelect;
+
+/** Un registro por archivo de Mis Comprobantes subido. */
+export const arcaImportaciones = pgTable("arca_importaciones", {
+  id: serial("id").primaryKey(),
+  direccion: text("direccion").notNull(),
+  desde: text("desde"),
+  hasta: text("hasta"),
+  nombreArchivo: text("nombre_archivo"),
+  filas: integer("filas").notNull().default(0),
+  nuevas: integer("nuevas").notNull().default(0),
+  actualizadas: integer("actualizadas").notNull().default(0),
+  userId: integer("user_id"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+});
+export type ArcaImportacion = typeof arcaImportaciones.$inferSelect;
+
+/** PDF o foto de una factura recibida, un ticket o un certificado de retención (en Supabase Storage). */
+export const impuestosArchivos = pgTable("impuestos_archivos", {
+  id: serial("id").primaryKey(),
+  tipo: text("tipo").notNull(),
+  storagePath: text("storage_path").notNull(),
+  mime: text("mime"),
+  bytes: integer("bytes"),
+  sha256: text("sha256").notNull().unique(),
+  nombreOriginal: text("nombre_original"),
+  comprobanteId: integer("comprobante_id").references(() => comprobantesFiscales.id, { onDelete: "set null" }),
+  paymentId: integer("payment_id").references(() => payments.id, { onDelete: "set null" }),
+  datosLeidos: jsonb("datos_leidos"),
+  userId: integer("user_id"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+});
+export type ImpuestoArchivo = typeof impuestosArchivos.$inferSelect;
+
+/** Saldo sin facturar por proveedor: el inicial al 30/11/2026 (cargado a mano) y ajustes posteriores. */
+export const proveedorSaldoAjuste = pgTable("proveedor_saldo_ajuste", {
+  id: serial("id").primaryKey(),
+  supplierId: integer("supplier_id").notNull().references(() => suppliers.id),
+  fecha: text("fecha").notNull(),                       // YYYY-MM-DD: a qué fecha corresponde
+  monto: numeric("monto", { precision: 14, scale: 2 }).notNull(),
+  nota: text("nota").notNull(),
+  userId: integer("user_id"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+});
+export type ProveedorSaldoAjuste = typeof proveedorSaldoAjuste.$inferSelect;

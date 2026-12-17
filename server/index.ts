@@ -6,7 +6,7 @@ import connectPgSimple from "connect-pg-simple";
 import { registerRoutes, botBearerAuth } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
-import { runMigrations, runNcMigrations } from "./migrate";
+import { runMigrations, runNcMigrations, runImpuestosMigrations } from "./migrate";
 import { seedDatabase } from "./seed";
 import { pool, connectionString } from "./db";
 import { syncMpReport } from "./mp-report-sync";
@@ -121,6 +121,11 @@ app.use((req, res, next) => {
     await runNcMigrations();
   } catch (err) {
     console.error("Startup error (runNcMigrations):", err);
+  }
+  try {
+    await runImpuestosMigrations();
+  } catch (err) {
+    console.error("Startup error (runImpuestosMigrations):", err);
   }
 
   await registerRoutes(httpServer, app);

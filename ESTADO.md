@@ -2,9 +2,24 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-17 (arranque limpio: sin arreglos de datos de una sola vez, cada migración en su try; sede nueva entra al grupo de precio de su familia).
+> Última actualización: 2026-12-17 (módulo Impuestos, Bloque A: importación de ARCA, categorías aprendidas y Resumen del mes).
 
 ## Último trabajo (sep–oct 2026)
+  17-dic **Módulo Impuestos — Bloque A** (menú "Impuestos", solo admin y administrativo; el resto va a `/orders`).
+  Código: `server/impuestos.ts` (parser, importación, categorías, resumen), rutas `/api/impuestos/*` en `routes.ts`,
+  `client/src/pages/impuestos/` (Resumen + diálogo "Subir archivos de ARCA", diseño de la maqueta v4). Tablas nuevas, solo
+  del módulo, en `runImpuestosMigrations()` (cada instrucción en su try): `comprobantes_fiscales`, `reglas_contraparte`,
+  `arca_importaciones`, `impuestos_archivos`, `proveedor_saldo_ajuste` y `suppliers.hace_factura`. `cc_notas` quedó tipada en
+  `schema.ts` (sin migración). **Importación**: CSV o Excel de Mis Comprobantes, cualquier rango; las NC van negativas; al
+  elegir el archivo se hace un dry-run y recién al Guardar se escribe (upsert por dirección + CUIT + tipo + PV + número: se
+  actualizan importes y `en_arca`, se conservan categoría, proveedor, concepto y archivos; lo que ya no viene se lista y no se
+  borra). Categoría automática: regla por CUIT → (emitidos) factura o NC del sistema por número, con su cliente → CUIT de
+  proveedor o cliente (si hay uno solo) → consumidor final. Lo que no se reconoce se pregunta por emisor y queda guardado
+  como regla; mientras falte, el botón de ARCA tiene un "!". **Resumen**: posición de IVA (IVA de ventas − crédito fiscal de
+  A/tique A − retenciones de IVA; EXCLUIDA no cuenta, sin categoría sí), barra, "Facturaste y te facturaron" y "Te
+  retuvieron" por impuesto. Sin ARCA de emitidos del mes, lo facturado sale del sistema (facturas − NC) y lo dice.
+  **NC manual** (`POST /api/invoices/:id/credit-note`): ahora guarda el desglose por alícuota (el mismo que va a ARCA).
+  Pendiente de este bloque: "Facturas recibidas", "Retenciones" y "Facturas que te deben" (Bloques B y C).
   17-dic **Arranque limpio (Fase 1 de `docs/AUDITORIA-MIGRACIONES.md`, commit 4639318).** `server/migrate.ts`: se
   borraron del arranque todos los arreglos y backfills de una sola vez del §7 (quedan en git), en `runMigrations()` y en
   `runNcMigrations()`: los 5 pasos de costos rotos, la 910 "Comisiones", los recálculos de `orders.total`, las semillas de

@@ -46,6 +46,7 @@ import SupplierCCPage from "@/pages/suppliers/cc";
 import PriceListPage from "@/pages/price-list";
 import InvoicesPage from "@/pages/invoices/index";
 import FacturasAEmitirPage from "@/pages/facturas-a-emitir";
+import ImpuestosPage from "@/pages/impuestos";
 import MensajesAutomaticosPage from "@/pages/mensajes-automaticos";
 import CajaPage from "@/pages/caja/index";
 import BancosPage from "@/pages/bancos/index";
@@ -100,6 +101,7 @@ function Router() {
       <Route path="/wa-pendientes">{() => <Redirect to="/bot-clientes?ver=numeros" />}</Route>
       <Route path="/bot-clientes" component={BotClientesPage} />
       <Route path="/facturas-a-emitir" component={FacturasAEmitirPage} />
+      <Route path="/impuestos" component={ImpuestosPage} />
       <Route path="/configuracion/mensajes" component={MensajesAutomaticosPage} />
       <Route path="/cuentas-corrientes" component={CuentasCorrientesPage} />
       <Route path="/cuentas-corrientes/:id">

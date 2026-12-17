@@ -1121,3 +1121,30 @@ export async function runNcMigrations() {
 
   console.log(`NC migrations complete (${migrationErrors} con error en total).`);
 }
+
+// ─── Impuestos (17/12/2026) — solo esquema, nada de datos ──────────────────────
+// Tablas propias del módulo. Ninguna toca compras, CC, pagos, stock, caja ni bancos.
+export async function runImpuestosMigrations() {
+  const antes = migrationErrors;
+  for (const stmt of [
+    `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS hace_factura boolean`,
+    `CREATE TABLE IF NOT EXISTS arca_importaciones (id serial PRIMARY KEY, direccion text NOT NULL, desde text, hasta text, nombre_archivo text, filas integer NOT NULL DEFAULT 0, nuevas integer NOT NULL DEFAULT 0, actualizadas integer NOT NULL DEFAULT 0, user_id integer, created_at timestamp NOT NULL DEFAULT now())`,
+    `CREATE TABLE IF NOT EXISTS comprobantes_fiscales (
+       id serial PRIMARY KEY, direccion text NOT NULL, fecha text NOT NULL, tipo integer NOT NULL, punto_venta integer NOT NULL, numero integer NOT NULL,
+       cae text, tipo_doc integer, cuit_contraparte text NOT NULL DEFAULT '', nombre_contraparte text,
+       neto_105 numeric(14,2) NOT NULL DEFAULT 0, iva_105 numeric(14,2) NOT NULL DEFAULT 0, neto_21 numeric(14,2) NOT NULL DEFAULT 0, iva_21 numeric(14,2) NOT NULL DEFAULT 0,
+       neto_otros numeric(14,2) NOT NULL DEFAULT 0, iva_otros numeric(14,2) NOT NULL DEFAULT 0, no_gravado numeric(14,2) NOT NULL DEFAULT 0, exento numeric(14,2) NOT NULL DEFAULT 0,
+       otros_tributos numeric(14,2) NOT NULL DEFAULT 0, total_iva numeric(14,2) NOT NULL DEFAULT 0, total numeric(14,2) NOT NULL DEFAULT 0,
+       categoria text, concepto text, supplier_id integer REFERENCES suppliers(id), customer_id integer REFERENCES customers(id),
+       invoice_id integer, credit_note_id integer, origen text NOT NULL DEFAULT 'ARCA', en_arca boolean NOT NULL DEFAULT false, aviso text,
+       importacion_id integer REFERENCES arca_importaciones(id) ON DELETE SET NULL, created_by integer,
+       created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now(),
+       CONSTRAINT comprobantes_fiscales_clave UNIQUE (direccion, cuit_contraparte, tipo, punto_venta, numero),
+       CONSTRAINT comprobantes_fiscales_categoria CHECK (categoria IS NULL OR categoria IN ('MERCADERIA','COMBUSTIBLE','OTRA','EXCLUIDA','VENTA','CONSUMIDOR_FINAL')))`,
+    `CREATE INDEX IF NOT EXISTS comprobantes_fiscales_fecha_idx ON comprobantes_fiscales (direccion, fecha)`,
+    `CREATE TABLE IF NOT EXISTS reglas_contraparte (id serial PRIMARY KEY, direccion text NOT NULL, cuit text NOT NULL, categoria text NOT NULL, supplier_id integer REFERENCES suppliers(id), customer_id integer REFERENCES customers(id), concepto text, created_by integer, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now(), CONSTRAINT reglas_contraparte_clave UNIQUE (direccion, cuit))`,
+    `CREATE TABLE IF NOT EXISTS impuestos_archivos (id serial PRIMARY KEY, tipo text NOT NULL, storage_path text NOT NULL, mime text, bytes integer, sha256 text NOT NULL UNIQUE, nombre_original text, comprobante_id integer REFERENCES comprobantes_fiscales(id) ON DELETE SET NULL, payment_id integer REFERENCES payments(id) ON DELETE SET NULL, datos_leidos jsonb, user_id integer, created_at timestamp NOT NULL DEFAULT now())`,
+    `CREATE TABLE IF NOT EXISTS proveedor_saldo_ajuste (id serial PRIMARY KEY, supplier_id integer NOT NULL REFERENCES suppliers(id), fecha text NOT NULL, monto numeric(14,2) NOT NULL, nota text NOT NULL, user_id integer, created_at timestamp NOT NULL DEFAULT now())`,
+  ]) await m("Impuestos: " + stmt.replace(/\s+/g, " ").slice(0, 90), sql.raw(stmt));
+  console.log(`Impuestos migrations complete (${migrationErrors - antes} con error).`);
+}
