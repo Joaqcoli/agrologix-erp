@@ -19,6 +19,23 @@
   A/tique A − retenciones de IVA; EXCLUIDA no cuenta, sin categoría sí), barra, "Facturaste y te facturaron" y "Te
   retuvieron" por impuesto. Sin ARCA de emitidos del mes, lo facturado sale del sistema (facturas − NC) y lo dice.
   **NC manual** (`POST /api/invoices/:id/credit-note`): ahora guarda el desglose por alícuota (el mismo que va a ARCA).
+  Commit fdb3080. **Datos cargados (una sola vez, por script, sin CUITs en el repo):** 8 reglas iniciales del anexo B
+  (teléfono e internet, 4 de peajes, alquiler del galpón, 2 de combustible; la fila 14 queda sin regla) y `hace_factura` = Sí
+  en los 4 proveedores con CUIT (Sanjuaninos, JCB, Kiara, Nonna); el resto queda sin definir. **Desglose de las 39 NC
+  existentes** (solo `neto_105/iva_105/neto_21/iva_21`; no se reenvió nada a ARCA): 3 del CSV de ARCA, 8 del desglose de la
+  factura, 25 de las líneas del pedido y 3 de la cuenta desde el total y el IVA (con solo 10,5 % y 21 % hay una sola partición
+  posible). En las 39, la suma por alícuota da exacto `iva_amount` y el total. La huella de total e `iva_amount` de
+  `credit_notes` es la misma antes y después.
+  **Verificado en producción (17-dic, usuario de verificación, después desactivado):** arranque con
+  `Impuestos migrations complete (0 con error)`, sin "migration failed" ni "Startup error". Dry-run de los CSV de ejemplo:
+  emitidos 171, IVA $5.378.938,02, total $53.500.360,64 (todos reconocidos: 166 por factura o NC del sistema y 5 del PV 1 por
+  CUIT del cliente). Recibidos 16, IVA $2.475.303,12, total $32.705.163,15, con 15 categorizados solos y solo la fila 14 sin
+  categoría. El dry-run no escribió nada. Importados de verdad y reimportados: 0 nuevos (171 y 16 iguales). Resumen de
+  diciembre con ARCA: igual a la maqueta (10,5 %: $45.014.865 / $22.781.780; 21 %: $3.106.558 / $396.268; facturas C
+  $7.028.476; IVA a pagar $2.903.635 sin retenciones de IVA cargadas). Un archivo de emitidos en el campo de recibidos se
+  rechaza; sin sesión da 401. **Los CSV de ejemplo se borraron después de la prueba** (0 comprobantes, 0 importaciones): los
+  sube Joaquín desde la pantalla. Snapshot de antes y después (saldo de los 95 clientes padre, compras y pagos de los 85
+  proveedores, pedidos, stock, facturas y el resto): idéntico en los 21 controles.
   Pendiente de este bloque: "Facturas recibidas", "Retenciones" y "Facturas que te deben" (Bloques B y C).
   17-dic **Arranque limpio (Fase 1 de `docs/AUDITORIA-MIGRACIONES.md`, commit 4639318).** `server/migrate.ts`: se
   borraron del arranque todos los arreglos y backfills de una sola vez del §7 (quedan en git), en `runMigrations()` y en
@@ -640,6 +657,12 @@
 - Cambiar contraseñas por defecto de admin y Juan; no hay "cambiar contraseña" en la UI.
 
 ## Verificaciones manuales (las hace Joaquín)
+- (17-dic Impuestos, Bloque A) Entrar a Impuestos (menú, después de "Facturas a emitir") → "Subir archivos de ARCA" →
+  subir los dos CSV de Mis Comprobantes (emitidos y recibidos). Tiene que decir 171 comprobantes y 16 comprobantes, y
+  preguntar solo por DIAZ CAROLINA. Elegir qué es (o "Terminar después": el botón queda con "!"). Revisar que el Resumen dé
+  como la maqueta. Mirarlo también en el celular. **Variables de Storage (para el Bloque B, todavía no se usan):**
+  `SUPABASE_URL` ya existe en el Secret File como respaldo de la conexión a la base (`server/db.ts`): no pisarla con la URL
+  https del proyecto. Definir los nombres antes del Bloque B.
 - (17-dic Impuestos) Confirmar con administración la retención de Ganancias de $30.910 del 15/12 del cliente 76: hoy
   NO resta en su CC (se cargó con el botón "+ Retención", que no anda). Si es real, cargarla desde el modal de cobro de esa
   CC como retención de Ganancias (o con "+ Retención", que desde el 17-dic ya resta en el saldo).
