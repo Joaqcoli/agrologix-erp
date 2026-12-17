@@ -2,9 +2,16 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-17 (Fase 0 del módulo Impuestos: diagnóstico en `docs/AUDITORIA-IMPUESTOS.md`; bug de retenciones en la CC detectado, sin arreglar).
+> Última actualización: 2026-12-17 (arreglado el bug de retenciones en la CC; Fase 0 del módulo Impuestos en `docs/AUDITORIA-IMPUESTOS.md`).
 
 ## Último trabajo (sep–oct 2026)
+  17-dic **Arreglado el bug de retenciones en la CC** (`cuentas-corrientes/detail.tsx`, commit HASH_FIX; §11 de
+  `docs/AUDITORIA-IMPUESTOS.md`). "+ Retención" y "Agregar" del cuadro Retenciones ahora crean un pago `method='RETENCION'`
+  por `POST /api/payments` (el mismo camino que el modal de cobro), con el impuesto en `notes` ("IIBB", o "IIBB — observación")
+  y sin remitos elegidos (el servidor lo aplica a lo más viejo). El tachito del cuadro pide confirmación y borra ese pago
+  (`DELETE /api/payments/:id`). La pantalla ya no llama a `/api/withholdings`; la tabla y sus 4 filas quedan como estaban.
+  Se invalidan las mismas queries que antes, más los pendientes del cliente (la retención ahora se aplica a remitos).
+  VERIFICACION_PENDIENTE
   17-dic **Módulo Impuestos — Fase 0 (solo diagnóstico, no se tocó código ni datos)** → `docs/AUDITORIA-IMPUESTOS.md`
   (commit 603d8c8). El detalle con CUITs, nombres y montos por proveedor está en `diseno-caja/AUDITORIA-IMPUESTOS-ANEXO.md`
   (NO se commitea). Resultados: (1) **retenciones**: la fuente única del módulo son los pagos `method='RETENCION'` con el
@@ -568,8 +575,8 @@
 - **Paso 5 · Conciliar los tres sistemas paralelos** + doble conteo payments vs caja_movements (M7) — ABIERTO.
 
 ## Pendiente — Otros
-- **Impuestos (próximo):** primer paso = arreglar el bug de retenciones en la CC (`docs/AUDITORIA-IMPUESTOS.md` §11), con
-  verificación de saldo antes y después. Después la Fase 1 (Bloque A). Antes, que Joaquín responda las preguntas del §13
+- **Impuestos (próximo):** el bug de retenciones en la CC ya está arreglado (17-dic). Sigue la Fase 1 (Bloque A), que manda
+  Joaquín. Antes, que responda las preguntas del §13
   (emisor de las 2 facturas C, saldo inicial por proveedor, si los gastos entran, plan de Supabase).
 - **Performance**: latencia por server (Render) y base (Supabase São Paulo) en regiones distintas.
   Decisión pendiente: mover el server a São Paulo. Después: `Promise.all` en `getDashboardStats`, batch en `approveOrder`.
@@ -582,7 +589,7 @@
 ## Verificaciones manuales (las hace Joaquín)
 - (17-dic Impuestos) Confirmar con administración la retención de Ganancias de $30.910 del 15/12 del cliente 76: hoy
   NO resta en su CC (se cargó con el botón "+ Retención", que no anda). Si es real, cargarla desde el modal de cobro de esa
-  CC como retención de Ganancias. Hasta que se arregle el bug, **cargar las retenciones solo desde el modal de cobro**.
+  CC como retención de Ganancias (o con "+ Retención", que desde el 17-dic ya resta en el saldo).
   Leer `docs/AUDITORIA-IMPUESTOS.md` y responder las preguntas del §13.
 - (29-oct rendimiento) Aprobar un pedido real grande desde la pantalla y confirmar que tarda ~1 s y que el remito por
   WhatsApp llega igual (cuando Meta destrabe la cuenta). Subir a YCloud la documentación que pide Meta (cuenta bloqueada

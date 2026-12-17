@@ -1163,13 +1163,21 @@ function WithholdingModal({
   const [type, setType] = useState("IIBB");
   const [notes, setNotes] = useState("");
 
+  // 17/12/2026: antes grababa en la tabla `withholdings`, que no resta en el saldo (bug; ver docs/AUDITORIA-IMPUESTOS.md §11).
+  // Ahora va por el mismo camino que la retención del modal de cobro: un pago method=RETENCION con el impuesto
+  // primero en notes. Sin remitos elegidos → el servidor lo aplica a lo más viejo.
   const mutation = useMutation({
-    mutationFn: () =>
-      apiRequest("POST", "/api/withholdings", { customerId, date, amount, type, notes: notes || null }),
+    mutationFn: () => {
+      const obs = notes.trim();
+      return apiRequest("POST", "/api/payments", {
+        customerId, date, amount, method: "RETENCION", notes: obs ? `${type} — ${obs}` : type, orderIds: [],
+      });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc"] });
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/customer", customerId] });
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/summary"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ar/pending-orders", customerId] });
       toast({ title: "Retención registrada" });
       setAmount(""); setNotes(""); setType("IIBB");
       onClose();
@@ -1512,11 +1520,14 @@ export default function CCCustomerDetailPage({
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
+  // 17/12/2026: el cuadro Retenciones lista pagos method=RETENCION → se borra el pago por su id
+  // (antes llamaba a /api/withholdings/:id con el id del pago y no borraba nada).
   const deleteWithholdingMutation = useMutation({
-    mutationFn: (id: number) => apiRequest("DELETE", `/api/withholdings/${id}`),
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/payments/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/customer", customerId] });
       queryClient.invalidateQueries({ queryKey: ["/api/ar/cc/summary"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ar/pending-orders", customerId] });
       toast({ title: "Retención eliminada" });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -2481,7 +2492,7 @@ export default function CCCustomerDetailPage({
                         <td className="py-1.5 px-3 text-right font-semibold text-blue-600">${fmtInt(parseFloat(w.amount as string))}</td>
                         <td className="py-1.5 px-3">
                           <button
-                            onClick={() => deleteWithholdingMutation.mutate(w.id)}
+                            onClick={() => { if (window.confirm(`¿Eliminar la retención ${(w as any).notes || (w as any).type || ""} de $${fmtInt(parseFloat(w.amount as string))} del ${w.date}? Vuelve a sumar en el saldo del cliente.`)) deleteWithholdingMutation.mutate(w.id); }}
                             disabled={deleteWithholdingMutation.isPending}
                             className="p-0.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
                             data-testid={`button-delete-withholding-${w.id}`}
