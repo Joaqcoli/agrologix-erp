@@ -140,6 +140,12 @@ export function RecibidasTab({ anio, mes, recibidos, onArchivos, onFoto }: {
         {prov.isError && <div className="imx-empty imx-neg">No se pudo cargar: {(prov.error as Error).message}</div>}
         {!p ? sk(240) : p.antesDelCorte ? <div className="imx-empty">El seguimiento de facturas por proveedor arranca el 01/12/2026. Lo de antes entra como saldo inicial al 30/11.</div> : (
           <>
+            {p.facturan.every((f) => !f.saldoInicial) && p.facturan.some((f) => f.facturadoDeMas > 0.5) && (
+              <div className="imx-info">
+                Faltan los saldos al 30/11. Mientras no estén, lo que te facturan en diciembre por compras de noviembre aparece como facturado "de más" y no como saldo cubierto.
+                {" "}<button type="button" className="imx-mini" style={{ marginTop: 0 }} onClick={() => setSaldos(true)}>Cargar saldos iniciales</button>
+              </div>
+            )}
             <div className="imx-scroll">
               <table className="imx-t auto" style={{ minWidth: 980 }}>
                 <thead><tr>

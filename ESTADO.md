@@ -28,7 +28,20 @@
   de ARCA (aviso si difieren); si no, se crea con origen PDF y `en_arca` falso hasta la próxima importación. **PDF del mes**
   (facturas, combustible, otras): job `unir` del hilo de PDFs, portada con jsPDF (totales e índice, marca lo que no tiene
   PDF) y los archivos por fecha con pdf-lib, de a uno. No toca compras, CC, pagos, stock, caja ni bancos.
-  Pendiente: verificación con datos reales (abajo) y Bloque C (Retenciones), que espera el OK de Joaquín.
+  Commit c8e253e. **Verificado en producción (17-dic, usuario de verificación, después desactivado; todo en dry-run):**
+  arranque con `Storage impuestos: bucket "impuestos" OK (privado...)` y 0 errores en las tres etapas de migraciones. Diciembre
+  con saldo inicial 0: en los 4 proveedores que facturan, comprado y facturado del mes coinciden con un control por SQL, y la
+  tasa del mix da 9,50 % en los cuatro (comprobantes al 10,5 %). Lo facturado en diciembre supera a lo comprado en diciembre en
+  los cuatro: son facturas de compras de noviembre. Con saldo 0 aparece como "facturado de más" y "falta facturar" da 0; se
+  corrige solo al cargar los saldos al 30/11 (la pantalla lo avisa). "Elegir órdenes" contra "lo más viejo primero" en la
+  misma factura: con saldo 0 el dry-run devuelve los links pero no cambia nada (todo está cubierto); simulado en memoria con un
+  saldo hipotético igual a lo comprado en noviembre, lo más viejo primero deja pendientes las 12 compras de diciembre y el saldo
+  baja, y eligiendo las de diciembre quedan en 0 y el saldo queda más alto; el total pendiente es el mismo en los dos casos.
+  Snapshot antes y después (CC de proveedores y clientes, compras, pedidos, stock, facturas y el resto): idéntico en los 21
+  controles; 0 imputaciones, 0 archivos y 0 ajustes escritos. PDF de "otras" de diciembre: 1 página (portada con las 8, ninguna
+  con PDF todavía), 0,008 MB, ~1 s. La portada salía con columnas cortadas: arreglada (este commit). No se probó subir un
+  archivo ni la lectura con Claude (escribiría en Storage): la primera factura que cargue Joaquín es la prueba.
+  Pendiente: Bloque C (Retenciones), que espera el OK de Joaquín.
   17-dic **Módulo Impuestos — Bloque A** (menú "Impuestos", solo admin y administrativo; el resto va a `/orders`).
   Código: `server/impuestos.ts` (parser, importación, categorías, resumen), rutas `/api/impuestos/*` en `routes.ts`,
   `client/src/pages/impuestos/` (Resumen + diálogo "Subir archivos de ARCA", diseño de la maqueta v4). Tablas nuevas, solo

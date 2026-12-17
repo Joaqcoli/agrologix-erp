@@ -295,6 +295,9 @@ const LETRA_TIPO: Record<number, string> = {
 export const nombreComprobante = (tipo: number, pv: number, nro: number) =>
   `${LETRA_TIPO[tipo] ?? `Tipo ${tipo}`} ${String(pv).padStart(4, "0")}-${String(nro).padStart(8, "0")}`;
 
+const CORTO: Record<number, string> = { 1: "A", 2: "ND A", 3: "NC A", 6: "B", 7: "ND B", 8: "NC B", 11: "C", 12: "ND C", 13: "NC C", 51: "M", 53: "NC M", 81: "Tique A", 82: "Tique B", 111: "Tique C" };
+const nombreCorto = (tipo: number, pv: number, nro: number) => `${CORTO[tipo] ?? `T${tipo}`} ${String(pv).padStart(4, "0")}-${String(nro).padStart(8, "0")}`;
+
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const TITULO: Record<Seccion, string> = { facturas: "Facturas de mercadería", combustible: "Combustible", otras: "Otras facturas" };
 
@@ -308,7 +311,7 @@ export async function jobPdfMes(anio: number, mes: number, seccion: Seccion) {
     filas: filas.map((f) => ({
       fecha: f.fecha,
       emisor: seccion === "otras" ? [f.concepto, f.emisor].filter(Boolean).join(" · ") : seccion === "facturas" ? (f.proveedor ?? f.emisor) : f.emisor,
-      comprobante: nombreComprobante(f.tipo, f.puntoVenta, f.numero), neto: f.neto, iva: f.iva, total: f.total,
+      comprobante: nombreCorto(f.tipo, f.puntoVenta, f.numero), neto: f.neto, iva: f.iva, total: f.total,
       path: f.storagePath, mime: f.mime,
     })),
   };
