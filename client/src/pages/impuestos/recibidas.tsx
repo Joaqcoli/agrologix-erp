@@ -156,7 +156,7 @@ export function RecibidasTab({ anio, mes, recibidos, onArchivos, onFoto }: {
                             <div className="imx-tname">{f.nombre}</div>
                             <div className="imx-tsub">{f.facturasMes ? `${f.facturasMes} factura${f.facturasMes === 1 ? "" : "s"} · ${f.facturasMes === 1 ? "" : "última "}${ddmm(f.ultimaFactura)}` : f.antesDeInicio ? "Todavía no se seguía" : `Sin facturas en ${MESES[mes - 1].toLowerCase()}`}</div>
                           </button>
-                          <button type="button" className="imx-mini" data-testid={`button-desde-${f.supplierId}`} title="Antes de esta fecha no cuentan sus compras ni sus facturas. Tocá para cambiarla." onClick={() => setVerDesde(f)}>Desde {ddmmaaaa(f.facturarDesde)}</button>
+                          <button type="button" className="imx-mini" style={{ display: "block", textAlign: "left", whiteSpace: "nowrap" }} data-testid={`button-desde-${f.supplierId}`} title="Antes de esta fecha no cuentan sus compras ni sus facturas. Tocá para cambiarla." onClick={() => setVerDesde(f)}>Desde {ddmmaaaa(f.facturarDesde)}</button>
                         </th>
                         <td className="c"><button type="button" role="switch" aria-checked="true" aria-label={`${f.nombre}: hace factura`} className="imx-switch" disabled={cambiando === f.supplierId} onClick={() => toggle(f.supplierId, false)}><span /></button></td>
                         <td>{f.compradoMes ? fmtPesos(f.compradoMes) : vacio}</td>
