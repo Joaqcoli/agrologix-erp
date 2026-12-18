@@ -6,8 +6,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { fmtPesos } from "@/lib/format";
 import { Camera, Download, FilePlus2, Upload } from "lucide-react";
-import { ddmm, jfetch, listaY, MESES, tasaTitulo, type FilaProveedor, type ProveedoresMes } from "./comun";
-import { AjustesDialog, FacturasProveedorDialog, SaldosInicialesDialog, invalidarImpuestos } from "./proveedor-dialogs";
+import { ddmm, ddmmaaaa, jfetch, listaY, MESES, tasaTitulo, type FilaProveedor, type ProveedoresMes } from "./comun";
+import { AjustesDialog, FacturasProveedorDialog, FechaInicioDialog, invalidarImpuestos } from "./proveedor-dialogs";
 
 type Comp = {
   id: number; fecha: string; tipo: number; puntoVenta: number; numero: number; comprobante: string; cuit: string; emisor: string; proveedor: string | null; concepto: string | null;
@@ -39,7 +39,7 @@ export function RecibidasTab({ anio, mes, recibidos, onArchivos, onFoto }: {
   const [over, setOver] = useState(false);
   const [verFacturas, setVerFacturas] = useState<FilaProveedor | null>(null);
   const [verAjustes, setVerAjustes] = useState<FilaProveedor | null>(null);
-  const [saldos, setSaldos] = useState(false);
+  const [verDesde, setVerDesde] = useState<FilaProveedor | null>(null);
   const [cambiando, setCambiando] = useState<number | null>(null);
   const filePick = useRef<HTMLInputElement>(null);
   const preset = useRef<number | null>(null);
@@ -89,12 +89,12 @@ export function RecibidasTab({ anio, mes, recibidos, onArchivos, onFoto }: {
         <div className="imx-card imx-kpi">
           <div className="imx-lab">Falta que te facturen</div>
           {t ? <><div className="imx-mid" style={{ color: "#b0553f" }}>{fmtPesos(t.totalReclamar)}</div><div className="imx-note">{fmtPesos(t.anteriores)} de meses anteriores · suma {fmtPesos(t.ivaSuma)} de IVA</div></>
-            : p?.antesDelCorte ? <div className="imx-note" style={{ marginTop: 10 }}>Se sigue desde el 01/12/2026</div> : <Skeleton className="h-[44px] mt-2" />}
+            : p?.antesDelCorte ? <div className="imx-note" style={{ marginTop: 10 }}>Se sigue desde el {ddmmaaaa(p.corte)}</div> : <Skeleton className="h-[44px] mt-2" />}
         </div>
         <div className="imx-card imx-kpi">
           <div className="imx-lab">Comprado sin factura</div>
           {t ? <><div className="imx-mid" style={{ color: "#565b51" }}>{fmtPesos(t.sinFactura)}</div><div className="imx-note">{t.proveedoresSinFactura} proveedor{t.proveedoresSinFactura === 1 ? "" : "es"} que no factura{t.proveedoresSinFactura === 1 ? "" : "n"}</div></>
-            : p?.antesDelCorte ? <div className="imx-note" style={{ marginTop: 10 }}>Se sigue desde el 01/12/2026</div> : <Skeleton className="h-[44px] mt-2" />}
+            : p?.antesDelCorte ? <div className="imx-note" style={{ marginTop: 10 }}>Se sigue desde el {ddmmaaaa(p.corte)}</div> : <Skeleton className="h-[44px] mt-2" />}
         </div>
       </div>
       <div className="imx-chips">
@@ -130,22 +130,15 @@ export function RecibidasTab({ anio, mes, recibidos, onArchivos, onFoto }: {
         <div className="imx-cardhead imx-pad">
           <div>
             <h2 className="imx-h2">Proveedores de mercadería</h2>
-            <p className="imx-p">Lo comprado sale de Compras; lo facturado, de ARCA y de las facturas que cargás. Meses anteriores es lo que quedó sin facturar al cerrar cada mes.</p>
+            <p className="imx-p">Lo comprado sale de Compras; lo facturado, de ARCA y de las facturas que cargás. Meses anteriores es lo que quedó sin facturar al cerrar cada mes, desde la fecha de inicio de cada proveedor.</p>
           </div>
           <div className="imx-btns">
-            <button type="button" className="imx-btn" onClick={() => setSaldos(true)} disabled={!p || p.antesDelCorte}><span>Cargar saldos iniciales</span></button>
             <button type="button" className="imx-btn" onClick={() => pdfMes("facturas")}><Download className="h-4 w-4" /><span>Descargar facturas del mes</span></button>
           </div>
         </div>
         {prov.isError && <div className="imx-empty imx-neg">No se pudo cargar: {(prov.error as Error).message}</div>}
-        {!p ? sk(240) : p.antesDelCorte ? <div className="imx-empty">El seguimiento de facturas por proveedor arranca el 01/12/2026. Lo de antes entra como saldo inicial al 30/11.</div> : (
+        {!p ? sk(240) : p.antesDelCorte ? <div className="imx-empty">El seguimiento de facturas por proveedor arranca el {ddmmaaaa(p.corte)}.</div> : (
           <>
-            {p.facturan.every((f) => !f.saldoInicial) && p.facturan.some((f) => f.facturadoDeMas > 0.5) && (
-              <div className="imx-info">
-                Faltan los saldos al 30/11. Mientras no estén, lo que te facturan en diciembre por compras de noviembre aparece como facturado "de más" y no como saldo cubierto.
-                {" "}<button type="button" className="imx-mini" style={{ marginTop: 0 }} onClick={() => setSaldos(true)}>Cargar saldos iniciales</button>
-              </div>
-            )}
             <div className="imx-scroll">
               <table className="imx-t auto" style={{ minWidth: 980 }}>
                 <thead><tr>
@@ -161,20 +154,21 @@ export function RecibidasTab({ anio, mes, recibidos, onArchivos, onFoto }: {
                         <th scope="row">
                           <button type="button" className="imx-namebtn" onClick={() => setVerFacturas(f)} title="Ver facturas e imputación">
                             <div className="imx-tname">{f.nombre}</div>
-                            <div className="imx-tsub">{f.facturasMes ? `${f.facturasMes} factura${f.facturasMes === 1 ? "" : "s"} · ${f.facturasMes === 1 ? "" : "última "}${ddmm(f.ultimaFactura)}` : `Sin facturas en ${MESES[mes - 1].toLowerCase()}`}</div>
+                            <div className="imx-tsub">{f.facturasMes ? `${f.facturasMes} factura${f.facturasMes === 1 ? "" : "s"} · ${f.facturasMes === 1 ? "" : "última "}${ddmm(f.ultimaFactura)}` : f.antesDeInicio ? "Todavía no se seguía" : `Sin facturas en ${MESES[mes - 1].toLowerCase()}`}</div>
                           </button>
+                          <button type="button" className="imx-mini" data-testid={`button-desde-${f.supplierId}`} title="Antes de esta fecha no cuentan sus compras ni sus facturas. Tocá para cambiarla." onClick={() => setVerDesde(f)}>Desde {ddmmaaaa(f.facturarDesde)}</button>
                         </th>
                         <td className="c"><button type="button" role="switch" aria-checked="true" aria-label={`${f.nombre}: hace factura`} className="imx-switch" disabled={cambiando === f.supplierId} onClick={() => toggle(f.supplierId, false)}><span /></button></td>
                         <td>{f.compradoMes ? fmtPesos(f.compradoMes) : vacio}</td>
                         <td>
                           <div>{f.facturadoMes ? fmtPesos(f.facturadoMes) : vacio}</div>
                           {f.compradoMes > 0 && <div className="imx-minibar" aria-hidden="true"><div style={{ width: `${pct}%` }} /></div>}
-                          {f.facturadoDeMas > 0.5 && <div className="imx-tsub" title="Facturado por encima de lo comprado desde el corte">{fmtPesos(f.facturadoDeMas)} de más</div>}
+                          {f.facturadoDeMas > 0.5 && <div className="imx-tsub" title={`Facturado por encima de lo comprado desde el ${ddmmaaaa(f.facturarDesde)}`}>{fmtPesos(f.facturadoDeMas)} de más</div>}
                         </td>
                         <td className={f.faltaMes > 0.5 ? "imx-neg" : ""}>{f.faltaMes > 0.5 ? fmtPesos(f.faltaMes) : vacio}</td>
                         <td>
                           {f.anteriores > 0.5 ? <><div className="imx-neg">{fmtPesos(f.anteriores)}</div><div className="imx-tsub">{listaY(f.anterioresDetalle.map((x) => x.nombre))}</div></> : <div>{vacio}</div>}
-                          <button type="button" className="imx-mini" onClick={() => setVerAjustes(f)}>{f.ajustes ? "Saldo y ajustes" : "+ Saldo o ajuste"}</button>
+                          <button type="button" className="imx-mini" onClick={() => setVerAjustes(f)}>{f.ajustes ? "Ajustes" : "+ Ajuste"}</button>
                         </td>
                         <td title={tasaTitulo(f)} style={{ color: "#5f8020", fontWeight: 600, cursor: "help" }}>{f.ivaSuma > 0.5 ? fmtPesos(f.ivaSuma) : vacio}</td>
                         <td><button type="button" className="imx-cargar" onClick={() => elegir(f.supplierId)}>+ Cargar</button></td>
@@ -276,7 +270,7 @@ export function RecibidasTab({ anio, mes, recibidos, onArchivos, onFoto }: {
 
       <FacturasProveedorDialog fila={verFacturas} onClose={() => setVerFacturas(null)} />
       <AjustesDialog fila={verAjustes} onClose={() => setVerAjustes(null)} />
-      <SaldosInicialesDialog open={saldos} filas={p?.facturan ?? []} onClose={() => setSaldos(false)} />
+      <FechaInicioDialog fila={verDesde} minimo={p?.corte ?? "2026-04-01"} onClose={() => setVerDesde(null)} />
     </>
   );
 }

@@ -289,7 +289,7 @@ export default function ImpuestosPage() {
               <button type="button" className="imx-link" style={{ background: "none", border: 0, cursor: "pointer", fontFamily: "inherit" }} onClick={() => { setTab("recibidas"); window.scrollTo(0, 0); }}>Ver todos los proveedores →</button>
             </div>
             {!prov.data ? <div className="imx-pad"><Skeleton className="h-[160px] w-full rounded-xl" /></div>
-              : prov.data.antesDelCorte ? <div className="imx-empty">El seguimiento de facturas por proveedor arranca el 01/12/2026.</div>
+              : prov.data.antesDelCorte ? <div className="imx-empty">El seguimiento de facturas por proveedor arranca el {ddmm(prov.data.corte)}/{prov.data.corte.slice(0, 4)}.</div>
               : deben.length === 0 ? <div className="imx-empty">Nadie te debe facturas este mes.</div> : (
               <div className="imx-scroll">
                 <table className="imx-t auto" style={{ minWidth: 820 }}>

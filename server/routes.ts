@@ -4269,6 +4269,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.patch("/api/impuestos/proveedores/:id/hace-factura", requireImpuestos, async (req, res) => {
     try { return res.json(await facturar.setHaceFactura(idDe(req.params.id), z.object({ valor: z.boolean() }).parse(req.body).valor)); } catch (e: any) { return res.status(400).json({ error: e.message }); }
   });
+  app.patch("/api/impuestos/proveedores/:id/facturar-desde", requireImpuestos, async (req, res) => {
+    try { return res.json(await facturar.setFacturarDesde(idDe(req.params.id), z.object({ desde: z.string() }).parse(req.body).desde)); } catch (e: any) { return res.status(400).json({ error: e.message }); }
+  });
   app.get("/api/impuestos/proveedores/:id/facturas", requireImpuestos, async (req, res) => {
     try { return res.json(await facturar.facturasProveedor(idDe(req.params.id))); } catch (e: any) { return res.status(400).json({ error: e.message }); }
   });
@@ -4277,7 +4280,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const excluir = req.query.excluir ? idDe(req.query.excluir) : undefined;
       const e = await facturar.estadoProveedor(idDe(req.params.id), { excluirComprobanteId: excluir });
-      return res.json({ compras: e.compras, ajustes: e.ajustes, facturadoDeMas: e.facturadoDeMas });
+      return res.json({ desde: e.desde, compras: e.compras, ajustes: e.ajustes, facturadoDeMas: e.facturadoDeMas });
     } catch (e: any) { return res.status(400).json({ error: e.message }); }
   });
   app.get("/api/impuestos/proveedores/:id/ajustes", requireImpuestos, async (req, res) => {
@@ -4291,12 +4294,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   app.delete("/api/impuestos/ajustes/:id", requireImpuestos, async (req, res) => {
     try { return res.json(await facturar.borrarAjuste(idDe(req.params.id))); } catch (e: any) { return res.status(400).json({ error: e.message }); }
-  });
-  app.post("/api/impuestos/saldos-iniciales", requireImpuestos, async (req: any, res) => {
-    try {
-      const b = z.object({ saldos: z.array(z.object({ supplierId: z.number().int(), monto: z.number().min(0) })) }).parse(req.body);
-      return res.json(await facturar.guardarSaldosIniciales(b.saldos, { dryRun: req.query.dryRun === "1", userId: req.impUserId }));
-    } catch (e: any) { return res.status(400).json({ error: e.message }); }
   });
   // Imputación factura → compras. purchaseIds vacío/null = lo más viejo primero. dryRun=1 → antes/después sin escribir.
   app.post("/api/impuestos/comprobantes/:id/imputar", requireImpuestos, async (req: any, res) => {

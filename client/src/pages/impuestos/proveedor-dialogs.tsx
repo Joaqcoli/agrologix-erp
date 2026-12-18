@@ -1,6 +1,6 @@
 // Diálogos del Bloque B sobre un proveedor: elegir órdenes de compra, facturas e imputación
-// (Quitar imputación / Re-imputar), saldo inicial y ajustes, y "Cargar saldos iniciales" de todos juntos.
-import { useEffect, useMemo, useState } from "react";
+// (Quitar imputación / Re-imputar), ajustes a mano y la fecha de inicio del proveedor.
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { fmtPesos } from "@/lib/format";
 import { FileText } from "lucide-react";
 import { IMX_CSS } from "./estilos";
-import { ddmm, hoyISO, jfetch, montoNum as aMonto, nombreComp, type CompraEstado, type FilaProveedor } from "./comun";
+import { ddmm, ddmmaaaa, hoyISO, jfetch, montoNum as aMonto, nombreComp, type CompraEstado, type FilaProveedor } from "./comun";
 
 export function invalidarImpuestos(qc: ReturnType<typeof useQueryClient>) {
   for (const k of ["/api/impuestos/proveedores", "/api/impuestos/resumen", "/api/impuestos/comprobantes", "/api/impuestos/proveedor"]) qc.invalidateQueries({ queryKey: [k] });
@@ -18,7 +18,7 @@ export function invalidarImpuestos(qc: ReturnType<typeof useQueryClient>) {
 export function ElegirCompras({ supplierId, excluirComprobanteId, total, elegidas, onChange, mesActual }: {
   supplierId: number; excluirComprobanteId?: number | null; total: number; elegidas: number[]; onChange: (ids: number[]) => void; mesActual?: string;
 }) {
-  const { data, isLoading, isError } = useQuery<{ compras: CompraEstado[] }>({
+  const { data, isLoading, isError } = useQuery<{ desde: string; compras: CompraEstado[] }>({
     queryKey: ["/api/impuestos/proveedor", supplierId, "compras", excluirComprobanteId ?? 0],
     queryFn: () => jfetch(`/api/impuestos/proveedores/${supplierId}/compras${excluirComprobanteId ? `?excluir=${excluirComprobanteId}` : ""}`),
   });
@@ -29,7 +29,7 @@ export function ElegirCompras({ supplierId, excluirComprobanteId, total, elegida
   const MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   if (isLoading) return <Skeleton className="h-[120px] w-full rounded-lg" />;
   if (isError) return <div className="imd-msg err">No se pudieron cargar las compras.</div>;
-  if (!filas.length) return <div className="imd-msg">No hay compras sin facturar de este proveedor desde el 01/12/2026: se aplica a lo más viejo primero.</div>;
+  if (!filas.length) return <div className="imd-msg">No hay compras sin facturar de este proveedor desde el {ddmmaaaa(data?.desde)}: se aplica a lo más viejo primero.</div>;
   return (
     <>
       <div style={{ overflowX: "auto" }}>
@@ -70,7 +70,7 @@ export function FacturasProveedorDialog({ fila, onClose }: { fila: { supplierId:
   const qc = useQueryClient();
   const { toast } = useToast();
   const sid = fila?.supplierId ?? 0;
-  const { data, isLoading } = useQuery<{ facturas: FacturaProv[]; compras: CompraEstado[]; facturadoDeMas: number }>({
+  const { data, isLoading } = useQuery<{ desde: string; facturas: FacturaProv[]; compras: CompraEstado[]; facturadoDeMas: number }>({
     queryKey: ["/api/impuestos/proveedor", sid, "facturas"], queryFn: () => jfetch(`/api/impuestos/proveedores/${sid}/facturas`), enabled: !!fila,
   });
   const [reimp, setReimp] = useState<{ id: number; total: number; elegidas: number[] } | null>(null);
@@ -101,11 +101,11 @@ export function FacturasProveedorDialog({ fila, onClose }: { fila: { supplierId:
         <div className="imd">
           <div>
             <DialogTitle asChild><h1>Facturas de {fila?.nombre}</h1></DialogTitle>
-            <DialogDescription asChild><p className="imd-intro">Desde el 01/12/2026. Cada factura se aplica a lo más viejo primero, salvo que elijas sus órdenes de compra. No cambia la cuenta corriente del proveedor.</p></DialogDescription>
+            <DialogDescription asChild><p className="imd-intro">{data ? `Desde el ${ddmmaaaa(data.desde)}. ` : ""}Cada factura se aplica a lo más viejo primero, salvo que elijas sus órdenes de compra. No cambia la cuenta corriente del proveedor.</p></DialogDescription>
           </div>
           {isLoading || !data ? <Skeleton className="h-[160px] w-full rounded-2xl" /> : (
             <div className="imd-list">
-              {data.facturas.length === 0 && <div className="imd-row"><div className="imd-msg">Todavía no hay facturas de este proveedor desde el corte.</div></div>}
+              {data.facturas.length === 0 && <div className="imd-row"><div className="imd-msg">Todavía no hay facturas de este proveedor desde el {ddmmaaaa(data.desde)}.</div></div>}
               {data.facturas.map((f) => (
                 <div key={f.id}>
                   <div className="imd-row">
@@ -144,7 +144,7 @@ export function FacturasProveedorDialog({ fila, onClose }: { fila: { supplierId:
           {data && (
             <div className="imd-sec">
               <h2>Compras sin facturar</h2>
-              <p>{pendientes.length ? `${pendientes.length} orden${pendientes.length === 1 ? "" : "es"} de compra desde el 01/12` : "Todo lo comprado desde el 01/12 está facturado."}{data.facturadoDeMas > 0.5 ? ` · facturado de más ${fmtPesos(data.facturadoDeMas)}` : ""}</p>
+              <p>{pendientes.length ? `${pendientes.length} orden${pendientes.length === 1 ? "" : "es"} de compra desde el ${ddmmaaaa(data.desde)}` : `Todo lo comprado desde el ${ddmmaaaa(data.desde)} está facturado.`}{data.facturadoDeMas > 0.5 ? ` · facturado de más ${fmtPesos(data.facturadoDeMas)}` : ""}</p>
               {pendientes.length > 0 && (
                 <div style={{ overflowX: "auto", paddingBottom: 10 }}>
                   <table className="imd-oc">
@@ -162,7 +162,7 @@ export function FacturasProveedorDialog({ fila, onClose }: { fila: { supplierId:
   );
 }
 
-/** Saldo inicial al 30/11 y ajustes posteriores de un proveedor (nota obligatoria). */
+/** Ajustes a mano de un proveedor (nota obligatoria). */
 export function AjustesDialog({ fila, onClose }: { fila: { supplierId: number; nombre: string } | null; onClose: () => void }) {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -197,11 +197,11 @@ export function AjustesDialog({ fila, onClose }: { fila: { supplierId: number; n
         <style>{IMX_CSS}</style>
         <div className="imd">
           <div>
-            <DialogTitle asChild><h1>Saldo y ajustes · {fila?.nombre}</h1></DialogTitle>
-            <DialogDescription asChild><p className="imd-intro">Lo que te debían facturar al 30/11 (saldo inicial) y las correcciones posteriores. Suman a meses anteriores; un monto negativo lo baja.</p></DialogDescription>
+            <DialogTitle asChild><h1>Ajustes · {fila?.nombre}</h1></DialogTitle>
+            <DialogDescription asChild><p className="imd-intro">Correcciones a mano de lo que te tiene que facturar. Suman a meses anteriores; un monto negativo lo baja.</p></DialogDescription>
           </div>
           <div className="imd-sec" style={{ paddingBottom: 12 }}>
-            {isLoading ? <Skeleton className="h-[60px] w-full" /> : (data ?? []).length === 0 ? <p>Sin saldo inicial ni ajustes.</p> : (
+            {isLoading ? <Skeleton className="h-[60px] w-full" /> : (data ?? []).length === 0 ? <p>Sin ajustes.</p> : (
               <table className="imd-oc">
                 <thead><tr><th>Fecha</th><th>Nota</th><th className="r">Monto</th><th /></tr></thead>
                 <tbody>{data!.map((a) => (
@@ -229,48 +229,40 @@ export function AjustesDialog({ fila, onClose }: { fila: { supplierId: number; n
   );
 }
 
-/** "Cargar saldos iniciales": todos los que facturan, con un campo de monto al 30/11. */
-export function SaldosInicialesDialog({ open, filas, onClose }: { open: boolean; filas: FilaProveedor[]; onClose: () => void }) {
+/** Fecha de inicio: antes de ese día no cuentan sus compras ni sus facturas. */
+export function FechaInicioDialog({ fila, minimo, onClose }: { fila: { supplierId: number; nombre: string; facturarDesde: string } | null; minimo: string; onClose: () => void }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const [vals, setVals] = useState<Record<number, string>>({});
+  const [desde, setDesde] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  useEffect(() => { if (open) setVals(Object.fromEntries(filas.map((f) => [f.supplierId, f.saldoInicial ? String(Math.round(f.saldoInicial)) : ""]))); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const num = (s: string) => (s.trim() === "" ? 0 : aMonto(s));
-  const cambios = useMemo(() => filas.filter((f) => Number.isFinite(num(vals[f.supplierId] ?? "")) && Math.round(num(vals[f.supplierId] ?? "")) !== Math.round(f.saldoInicial)), [filas, vals]);
-  const invalidos = filas.filter((f) => !Number.isFinite(num(vals[f.supplierId] ?? "")) || num(vals[f.supplierId] ?? "") < 0).length;
+  useEffect(() => { if (fila) setDesde(fila.facturarDesde); }, [fila]);
 
   async function guardar() {
+    if (!fila) return;
     setOcupado(true);
     try {
-      const r = await jfetch<{ cambios: any[] }>("/api/impuestos/saldos-iniciales", { method: "POST", json: { saldos: cambios.map((f) => ({ supplierId: f.supplierId, monto: num(vals[f.supplierId] ?? "") })) } });
-      invalidarImpuestos(qc); toast({ title: "Saldos iniciales guardados", description: `${r.cambios.length} proveedor${r.cambios.length === 1 ? "" : "es"}` }); onClose();
+      await jfetch(`/api/impuestos/proveedores/${fila.supplierId}/facturar-desde`, { method: "PATCH", json: { desde } });
+      invalidarImpuestos(qc); toast({ title: "Fecha guardada", description: `${fila.nombre} cuenta desde el ${ddmmaaaa(desde)}` }); onClose();
     } catch (e: any) { toast({ title: "No se pudo guardar", description: e.message, variant: "destructive" }); }
     finally { setOcupado(false); }
   }
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-[560px] max-h-[90vh] overflow-y-auto p-6" style={{ background: "#f4f4f1" }}>
+    <Dialog open={!!fila} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-[460px] max-h-[90vh] overflow-y-auto p-6" style={{ background: "#f4f4f1" }}>
         <style>{IMX_CSS}</style>
         <div className="imd">
           <div>
-            <DialogTitle asChild><h1>Cargar saldos iniciales</h1></DialogTitle>
-            <DialogDescription asChild><p className="imd-intro">Lo que cada proveedor te debía facturar al 30/11/2026. Se aplica primero, antes que las compras de diciembre. Vacío o 0 = sin saldo.</p></DialogDescription>
+            <DialogTitle asChild><h1>Desde cuándo · {fila?.nombre}</h1></DialogTitle>
+            <DialogDescription asChild><p className="imd-intro">Antes de esta fecha no cuentan sus compras ni sus facturas. Si la ponés más atrás, revisá que las facturas de esos meses estén cargadas.</p></DialogDescription>
           </div>
-          <div className="imd-list">
-            {filas.length === 0 && <div className="imd-row"><div className="imd-msg">No hay proveedores marcados como "Hace factura".</div></div>}
-            {filas.map((f) => (
-              <div key={f.supplierId} className="imd-row" style={{ padding: "10px 16px" }}>
-                <div className="imd-c1"><div className="n">{f.nombre}</div>{f.saldoInicial ? <div className="s">Ahora: {fmtPesos(f.saldoInicial)}</div> : null}</div>
-                <input className="imd-num" inputMode="decimal" aria-label={`Saldo inicial de ${f.nombre}`} placeholder="0" value={vals[f.supplierId] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [f.supplierId]: e.target.value }))} />
-              </div>
-            ))}
+          <div className="imd-sec" style={{ paddingBottom: 14 }}>
+            <div className="imd-fix"><label style={{ gridColumn: "span 2" }}>Contar desde<input type="date" min={minimo} value={desde} onChange={(e) => setDesde(e.target.value)} /></label></div>
           </div>
           <div className="imd-foot">
-            <span className="n">{invalidos ? "Hay montos inválidos" : cambios.length ? `${cambios.length} cambio${cambios.length === 1 ? "" : "s"}` : "Sin cambios"}</span>
+            <span className="n" />
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="imd-btn" onClick={onClose}>Cancelar</button>
-              <button type="button" className="imd-btn pri" disabled={ocupado || !!invalidos || !cambios.length} onClick={guardar}>Guardar</button>
+              <button type="button" className="imd-btn pri" disabled={ocupado || !desde || desde === fila?.facturarDesde} onClick={guardar}>Guardar</button>
             </div>
           </div>
         </div>

@@ -291,13 +291,13 @@ export async function comprobantesMes(anio: number, mes: number, seccion: Seccio
 
 const LETRA_TIPO: Record<number, string> = {
   1: "Factura A", 2: "Nota de débito A", 3: "Nota de crédito A", 6: "Factura B", 7: "Nota de débito B", 8: "Nota de crédito B",
-  11: "Factura C", 12: "Nota de débito C", 13: "Nota de crédito C", 51: "Factura M", 53: "Nota de crédito M",
+  11: "Factura C", 12: "Nota de débito C", 13: "Nota de crédito C", 51: "Factura M", 53: "Nota de crédito M", 63: "Liquidación A",
   81: "Tique factura A", 82: "Tique factura B", 111: "Tique factura C",
 };
 export const nombreComprobante = (tipo: number, pv: number, nro: number) =>
   `${LETRA_TIPO[tipo] ?? `Tipo ${tipo}`} ${String(pv).padStart(4, "0")}-${String(nro).padStart(8, "0")}`;
 
-const CORTO: Record<number, string> = { 1: "A", 2: "ND A", 3: "NC A", 6: "B", 7: "ND B", 8: "NC B", 11: "C", 12: "ND C", 13: "NC C", 51: "M", 53: "NC M", 81: "Tique A", 82: "Tique B", 111: "Tique C" };
+const CORTO: Record<number, string> = { 1: "A", 2: "ND A", 3: "NC A", 6: "B", 7: "ND B", 8: "NC B", 11: "C", 12: "ND C", 13: "NC C", 51: "M", 53: "NC M", 63: "Liq. A", 81: "Tique A", 82: "Tique B", 111: "Tique C" };
 const nombreCorto = (tipo: number, pv: number, nro: number) => `${CORTO[tipo] ?? `T${tipo}`} ${String(pv).padStart(4, "0")}-${String(nro).padStart(8, "0")}`;
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];

@@ -1128,6 +1128,7 @@ export async function runImpuestosMigrations() {
   const antes = migrationErrors;
   for (const stmt of [
     `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS hace_factura boolean`,
+    `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS facturar_desde text NOT NULL DEFAULT '2026-04-01'`,
     `CREATE TABLE IF NOT EXISTS arca_importaciones (id serial PRIMARY KEY, direccion text NOT NULL, desde text, hasta text, nombre_archivo text, filas integer NOT NULL DEFAULT 0, nuevas integer NOT NULL DEFAULT 0, actualizadas integer NOT NULL DEFAULT 0, user_id integer, created_at timestamp NOT NULL DEFAULT now())`,
     `CREATE TABLE IF NOT EXISTS comprobantes_fiscales (
        id serial PRIMARY KEY, direccion text NOT NULL, fecha text NOT NULL, tipo integer NOT NULL, punto_venta integer NOT NULL, numero integer NOT NULL,

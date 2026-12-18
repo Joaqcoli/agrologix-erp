@@ -18,13 +18,13 @@ type Preview = {
 type Archivo = { file: File; loading: boolean; preview?: Preview; error?: string };
 type Eleccion = { categoria?: "MERCADERIA" | "COMBUSTIBLE" | "OTRA" | "EXCLUIDA" | "VENTA"; supplierId?: number; nuevoProveedor?: string; customerId?: number; concepto?: string };
 
-const TIPOS_CREDITO = new Set([1, 2, 3, 81]);
+const TIPOS_CREDITO = new Set([1, 2, 3, 63, 81]);
 const TIPOS_C = new Set([11, 12, 13, 15, 111, 114, 211, 212, 213]);
 const NOMBRE_TIPO: Record<number, [string, string]> = {
   1: ["factura A", "facturas A"], 2: ["nota de débito A", "notas de débito A"], 3: ["nota de crédito A", "notas de crédito A"],
   6: ["factura B", "facturas B"], 7: ["nota de débito B", "notas de débito B"], 8: ["nota de crédito B", "notas de crédito B"],
   11: ["factura C", "facturas C"], 12: ["nota de débito C", "notas de débito C"], 13: ["nota de crédito C", "notas de crédito C"],
-  81: ["tique factura A", "tiques factura A"], 82: ["tique factura B", "tiques factura B"], 111: ["tique factura C", "tiques factura C"],
+  63: ["liquidación A", "liquidaciones A"], 81: ["tique factura A", "tiques factura A"], 82: ["tique factura B", "tiques factura B"], 111: ["tique factura C", "tiques factura C"],
 };
 const ddmm = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
 const fmtCuit = (c: string) => (c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c);

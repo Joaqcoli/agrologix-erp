@@ -94,6 +94,8 @@ export const suppliers = pgTable("suppliers", {
   active: boolean("active").notNull().default(true),
   // Impuestos (17/12/2026): ¿nos factura? NULL = sin definir. Pasa a true solo al importar sus comprobantes de ARCA.
   haceFactura: boolean("hace_factura"),
+  // Impuestos (18/12/2026): desde cuándo se sigue lo que falta que facture (YYYY-MM-DD). Se cambia en la fila del proveedor.
+  facturarDesde: text("facturar_desde").notNull().default("2026-04-01"),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
 });
 

@@ -13,8 +13,8 @@ export type Categoria = "MERCADERIA" | "COMBUSTIBLE" | "OTRA" | "EXCLUIDA" | "VE
 
 /** Notas de crédito (restan): A/B/C, M, tique, FCE. */
 const TIPOS_NC = new Set([3, 8, 13, 53, 110, 112, 113, 114, 203, 208, 213]);
-/** Comprobantes cuyo IVA es crédito fiscal (decisión 3): A (1, 2, 3) y tique A (81). */
-const TIPOS_CREDITO = [1, 2, 3, 81];
+/** Comprobantes cuyo IVA es crédito fiscal (decisión 3): A (1, 2, 3), tique A (81) y liquidación A (63, comisiones del banco). */
+const TIPOS_CREDITO = [1, 2, 3, 63, 81];
 /** Comprobantes C: suman al total recibido pero no tienen IVA. */
 const TIPOS_C = [11, 12, 13, 15, 111, 114, 211, 212, 213];
 

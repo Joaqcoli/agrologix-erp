@@ -21,6 +21,12 @@
   "2026-02-31", "2019-12-31", "2028-01-01", con hora y vacía → 400 en el alta de cobro; "2028-04-30" → 400 en pago a
   proveedor (no se creó nada); "2026-12-17" → 200; editarlo a "0172-09-26" → 400 y a "2026-12-16" → 200; borrado. Pagos y
   pagos a proveedores 849 / 1141 antes y después; snapshot idéntico.
+  18-dic **Impuestos: lo que falta que facture cada proveedor, desde su propia fecha de inicio.**
+  - `suppliers.facturar_desde` (texto AAAA-MM-DD, default 2026-04-01). Compras y facturas anteriores no cuentan para ese proveedor.
+    Se cambia en la fila del proveedor ("Desde dd/mm/aaaa"); mínimo 01/04/2026 (antes faltan compras cargadas).
+  - Tipo 63 (liquidación A, comisiones del banco): su IVA suma como crédito fiscal en el Resumen.
+  - IVA del pendiente: solo con las facturas A del proveedor (últimos 6 meses); si no tiene, 10,5%. Las C cuentan como facturado, sin IVA.
+  - Se sacó "Cargar saldos iniciales" (pantalla, ruta y función). Quedan los ajustes a mano ("+ Ajuste").
   18-dic **Impuestos: revisión completa antes de enseñárselo a administración.** Verificado en producción con rol `administrativo`:
   todas las consultas y PDFs (dic, nov y mes vacío), factura ficticia y retención en PRUEBA de punta a punta (leer → confirmar → PDF →
   repetida rechazada), borradas después (base y Storage), snapshot idéntico. Pantallas probadas en Chrome automático con datos capturados
