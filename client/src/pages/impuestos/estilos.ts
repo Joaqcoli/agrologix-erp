@@ -59,7 +59,7 @@ export const IMX_CSS = `
 .imx-retrow .n{font-size:13.5px;font-weight:500;}
 .imx-retrow .v{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;}
 .imx-retrow .imx-note{font-size:12px;}
-.imx-scroll{overflow-x:auto;}
+.imx-scroll{overflow-x:auto;position:relative;}
 .imx-t{border-collapse:separate;border-spacing:0;width:100%;min-width:500px;}
 .imx-t thead th{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#666b60;padding:0 16px 12px;border-bottom:1px solid #eeeeea;white-space:nowrap;text-align:left;width:23%;}
 .imx-t thead th.r{text-align:right;}

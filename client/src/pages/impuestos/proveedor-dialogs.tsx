@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { fmtPesos } from "@/lib/format";
 import { FileText } from "lucide-react";
 import { IMX_CSS } from "./estilos";
-import { ddmm, hoyISO, jfetch, nombreComp, type CompraEstado, type FilaProveedor } from "./comun";
+import { ddmm, hoyISO, jfetch, montoNum as aMonto, nombreComp, type CompraEstado, type FilaProveedor } from "./comun";
 
 export function invalidarImpuestos(qc: ReturnType<typeof useQueryClient>) {
   for (const k of ["/api/impuestos/proveedores", "/api/impuestos/resumen", "/api/impuestos/comprobantes", "/api/impuestos/proveedor"]) qc.invalidateQueries({ queryKey: [k] });
@@ -175,7 +175,7 @@ export function AjustesDialog({ fila, onClose }: { fila: { supplierId: number; n
   const [nota, setNota] = useState("");
   const [ocupado, setOcupado] = useState(false);
   useEffect(() => { if (fila) { setFecha(hoyISO()); setMonto(""); setNota(""); } }, [fila]);
-  const montoNum = Number(monto.replace(/\./g, "").replace(",", "."));
+  const montoNum = aMonto(monto);
 
   async function agregar() {
     setOcupado(true);
@@ -236,7 +236,7 @@ export function SaldosInicialesDialog({ open, filas, onClose }: { open: boolean;
   const [vals, setVals] = useState<Record<number, string>>({});
   const [ocupado, setOcupado] = useState(false);
   useEffect(() => { if (open) setVals(Object.fromEntries(filas.map((f) => [f.supplierId, f.saldoInicial ? String(Math.round(f.saldoInicial)) : ""]))); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  const num = (s: string) => (s.trim() === "" ? 0 : Number(s.replace(/\./g, "").replace(",", ".")));
+  const num = (s: string) => (s.trim() === "" ? 0 : aMonto(s));
   const cambios = useMemo(() => filas.filter((f) => Number.isFinite(num(vals[f.supplierId] ?? "")) && Math.round(num(vals[f.supplierId] ?? "")) !== Math.round(f.saldoInicial)), [filas, vals]);
   const invalidos = filas.filter((f) => !Number.isFinite(num(vals[f.supplierId] ?? "")) || num(vals[f.supplierId] ?? "") < 0).length;
 

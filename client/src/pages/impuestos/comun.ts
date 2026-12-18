@@ -53,3 +53,6 @@ export const tasaTitulo = (f: Pick<FilaProveedor, "tasa" | "tasaFuente" | "tasaC
 
 /** Lista "noviembre y diciembre" */
 export const listaY = (xs: string[]) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " y " + xs[xs.length - 1]);
+
+/** "1.210,50", "1210,5" o "1210.50" → 1210.5 */
+export const montoNum = (s: string) => Number(String(s).replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));

@@ -21,6 +21,16 @@
   "2026-02-31", "2019-12-31", "2028-01-01", con hora y vacía → 400 en el alta de cobro; "2028-04-30" → 400 en pago a
   proveedor (no se creó nada); "2026-12-17" → 200; editarlo a "0172-09-26" → 400 y a "2026-12-16" → 200; borrado. Pagos y
   pagos a proveedores 849 / 1141 antes y después; snapshot idéntico.
+  18-dic **Impuestos: revisión completa antes de enseñárselo a administración.** Verificado en producción con rol `administrativo`:
+  todas las consultas y PDFs (dic, nov y mes vacío), factura ficticia y retención en PRUEBA de punta a punta (leer → confirmar → PDF →
+  repetida rechazada), borradas después (base y Storage), snapshot idéntico. Pantallas probadas en Chrome automático con datos capturados
+  (1366 y 390 px). Primera carga real de una factura por PDF: lee en ~6 s. Arreglado (solo pantalla):
+  - "Corregir datos leídos": la coma se perdía al tipear ("1210,5" → 12105). Ahora `CampoMonto` guarda el texto.
+  - Saldos iniciales y ajustes: "1500.50" con punto quedaba 150050. Todo el módulo usa `montoNum` de `comun.ts`.
+  - Celular: "Facturas recibidas" se desbordaba de ancho. Texto "retenciónes".
+  **Falta (a decidir):** no hay forma de borrar ni recategorizar una factura ya confirmada, ni de corregir la regla aprendida de un CUIT.
+  Una retención mal cargada se borra desde la CC del cliente. Las pestañas abiertas desde antes de un deploy siguen con la versión vieja
+  hasta recargar (fue lo que frenó a Joaquín: "Próximamente" del Bloque A).
   17-dic **Módulo Impuestos — Bloque C** (pestaña "Retenciones").
   Pantalla como la maqueta v4: total del mes y una columna por impuesto con "de qué descuenta" (IVA baja el IVA del mes;
   Ganancias a cuenta de Ganancias; IIBB y SIRTAC a cuenta de Ingresos Brutos; "sin especificar" aparte), zona para

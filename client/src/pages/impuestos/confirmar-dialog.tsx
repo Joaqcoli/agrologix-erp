@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { fmtPesos } from "@/lib/format";
 import { FileText } from "lucide-react";
 import { IMX_CSS } from "./estilos";
-import { ddmm, fmtCuit, jfetch, nombreComp, NOMBRE_TIPO, TIPOS_NC } from "./comun";
+import { ddmm, fmtCuit, jfetch, montoNum, nombreComp, NOMBRE_TIPO, TIPOS_NC } from "./comun";
 import { ElegirCompras, invalidarImpuestos } from "./proveedor-dialogs";
 
 type Cat = "MERCADERIA" | "COMBUSTIBLE" | "OTRA" | "EXCLUIDA";
@@ -39,6 +39,15 @@ function listo(it: Item): string | null {
   if (it.categoria === "MERCADERIA" && !it.supplierId) return "Elegí el proveedor";
   if (it.categoria === "OTRA" && !it.concepto.trim()) return "Escribí el concepto";
   return null;
+}
+
+/** Guarda lo tipeado como texto: si se convierte a número en cada tecla, la coma se pierde ("1210,5" quedaba 12105). */
+function CampoMonto({ valor, onCambio }: { valor: number | null; onCambio: (n: number | null) => void }) {
+  const [texto, setTexto] = useState(valor == null ? "" : String(valor).replace(".", ","));
+  return <input inputMode="decimal" value={texto} onChange={(e) => {
+    const t = e.target.value.replace(/[^\d.,]/g, ""); setTexto(t);
+    const n = montoNum(t); onCambio(t === "" || Number.isNaN(n) ? null : n);
+  }} />;
 }
 
 export function ConfirmarDialog({ files, presetSupplierId, onClose }: { files: File[] | null; presetSupplierId?: number | null; onClose: () => void }) {
@@ -202,7 +211,7 @@ export function ConfirmarDialog({ files, presetSupplierId, onClose }: { files: F
                             <label>Número<input inputMode="numeric" value={it.d.numero ?? ""} onChange={(e) => setD(i, { numero: e.target.value === "" ? null : Number(e.target.value.replace(/\D/g, "")) })} /></label>
                             <label>Fecha<input type="date" value={it.d.fecha ?? ""} onChange={(e) => setD(i, { fecha: e.target.value || null })} /></label>
                             {([["neto105", "Neto 10,5%"], ["iva105", "IVA 10,5%"], ["neto21", "Neto 21%"], ["iva21", "IVA 21%"], ["netoOtros", "Neto otras alíc."], ["ivaOtros", "IVA otras alíc."], ["noGravado", "No gravado"], ["exento", "Exento"], ["otrosTributos", "Percepciones y otros"], ["total", "Total"]] as [keyof Datos, string][]).map(([k, l]) => (
-                              <label key={k}>{l}<input inputMode="decimal" value={(it.d[k] as number | null) ?? ""} onChange={(e) => { const v = e.target.value.replace(",", "."); setD(i, { [k]: v === "" ? (k === "total" ? null : 0) : Number(v) } as any); }} /></label>
+                              <label key={k}>{l}<CampoMonto valor={it.d[k] as number | null} onCambio={(n) => setD(i, { [k]: n ?? (k === "total" ? null : 0) } as any)} /></label>
                             ))}
                           </div>
                         )}

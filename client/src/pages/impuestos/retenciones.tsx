@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { fmtPesos } from "@/lib/format";
 import { Download, FilePlus2, FileText, Upload } from "lucide-react";
 import { IMX_CSS } from "./estilos";
-import { ddmm, fmtCuit, jfetch, MESES } from "./comun";
+import { ddmm, fmtCuit, jfetch, MESES, montoNum } from "./comun";
 
 type Imp = "IVA" | "GANANCIAS" | "IIBB" | "SIRTAC" | "OTRO";
 const IMPS: Imp[] = ["IVA", "GANANCIAS", "IIBB", "SIRTAC", "OTRO"];
@@ -139,7 +139,6 @@ type Leido = {
 type Chequeo = { bloqueado: { paymentId: number; fecha: string; monto: number; notes: string } | null; parecidas: { paymentId: number; fecha: string; monto: number; notes: string; tienePdf: boolean }[]; notes: string };
 type Item = Leido & { impuesto: Imp | ""; numero: string; fecha: string; monto: string; customerId: number | null; chequeo?: Chequeo | null; chequeando?: boolean; vincularA: number | null; corregir: boolean };
 
-const montoNum = (s: string) => Number(String(s).replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
 function faltante(it: Item): string | null {
   if (it.error || it.duplicado || !it.archivoId) return it.error ?? "No se puede cargar";
   if (!it.customerId) return "Elegí el cliente";
@@ -216,7 +215,7 @@ export function ConfirmarRetencionesDialog({ files, onClose }: { files: File[] |
         await jfetch("/api/impuestos/retenciones/vincular", { method: "POST", json: { archivoId: x.archivoId, paymentId } });
         hechos.push(x.customerId!);
       }
-      toast({ title: `${hechos.length} retención${hechos.length === 1 ? "" : "es"} guardada${hechos.length === 1 ? "" : "s"}` });
+      toast({ title: hechos.length === 1 ? "1 retención guardada" : `${hechos.length} retenciones guardadas` });
       onClose();
     } catch (e: any) { toast({ title: "No se pudo guardar", description: `${e.message}${hechos.length ? ` (se guardaron ${hechos.length})` : ""}`, variant: "destructive" }); }
     finally { invalidar(qc, hechos); setGuardando(false); }
@@ -317,7 +316,7 @@ export function ConfirmarRetencionesDialog({ files, onClose }: { files: File[] |
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="imd-btn" disabled={guardando} onClick={onClose}>Cancelar</button>
               <button type="button" className="imd-btn pri" disabled={guardando || !validos.length} onClick={guardar}>
-                {guardando ? "Guardando…" : `Guardar ${validos.length} retención${validos.length === 1 ? "" : "es"}`}
+                {guardando ? "Guardando…" : `Guardar ${validos.length} ${validos.length === 1 ? "retención" : "retenciones"}`}
               </button>
             </div>
           </div>
