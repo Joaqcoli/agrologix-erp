@@ -28,14 +28,14 @@
   - IVA del pendiente: solo con las facturas A del proveedor (últimos 6 meses); si no tiene, 10,5%. Las C cuentan como facturado, sin IVA.
   - Se sacó "Cargar saldos iniciales" (pantalla, ruta y función). Quedan los ajustes a mano ("+ Ajuste").
   Commit 9020f3c. **Datos aplicados en producción** (API, usuario de verificación ya desactivado; dry-run igual a la simulación previa):
-  inicio 01/05 para JCB y 01/09 para Rotelli y Kiara, el resto 01/04; `hace_factura` = true en los 12 con CUIT y false en Hernan EFG;
+  inicio 01/05 para JCB y Nonna (a Nonna la pasó Joaquín después: facturó en abril sin compras cargadas) y 01/09 para Rotelli y Kiara, el resto 01/04; `hace_factura` = true en los 12 con CUIT y false en Hernan EFG;
   importadas del CSV anual de ARCA **solo** las facturas de esos 12 proveedores desde su inicio: 93 nuevas + 6 que ya estaban, 0 sin
   categoría, reimportar no duplica. El pendiente de cada uno = "Meses anteriores" + "Falta este mes" = cruce aparte CSV contra Compras.
   Snapshot: CC de clientes y proveedores, compras y pedidos idénticos (solo cambió una factura emitida por la oficina en ese rato).
   El Excel de reclamo por proveedor queda en `diseno-caja/` (no se commitea).
   **Pendiente / a saber:** (1) El Resumen de abril a noviembre tiene como recibidas SOLO las de esos proveedores: el IVA compras y el "a pagar"
   de esos meses están incompletos hasta importar el archivo completo de ARCA. (2) Si se corre la fecha de inicio más atrás, hay que importar
-  las facturas de esos meses. (3) Nonna facturó en abril sin compras cargadas ese mes: Joaquín decide si la pasa a 01/05. (4) En la
+  las facturas de esos meses. (3) En la
   importación de ARCA un CUIT de proveedor cargado CON guiones no se reconoce (`'\D'` sin escapar en `cargarContexto`); hoy no hay ninguno.
   **Verifica Joaquín:** la columna "Desde" y el pendiente de cada proveedor en Impuestos → Facturas recibidas; abrir el Excel.
   18-dic **Impuestos: revisión completa antes de enseñárselo a administración.** Verificado en producción con rol `administrativo`:
