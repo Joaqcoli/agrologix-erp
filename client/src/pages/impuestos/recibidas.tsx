@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { fmtPesos } from "@/lib/format";
 import { Camera, Download, FilePlus2, Upload } from "lucide-react";
-import { ddmm, ddmmaaaa, jfetch, listaY, MESES, tasaTitulo, type FilaProveedor, type ProveedoresMes } from "./comun";
+import { ddmm, ddmmaaaa, jfetch, mesesCortos, MESES, tasaTitulo, type FilaProveedor, type ProveedoresMes } from "./comun";
 import { AjustesDialog, FacturasProveedorDialog, FechaInicioDialog, invalidarImpuestos } from "./proveedor-dialogs";
 
 type Comp = {
@@ -167,7 +167,7 @@ export function RecibidasTab({ anio, mes, recibidos, onArchivos, onFoto }: {
                         </td>
                         <td className={f.faltaMes > 0.5 ? "imx-neg" : ""}>{f.faltaMes > 0.5 ? fmtPesos(f.faltaMes) : vacio}</td>
                         <td>
-                          {f.anteriores > 0.5 ? <><div className="imx-neg">{fmtPesos(f.anteriores)}</div><div className="imx-tsub">{listaY(f.anterioresDetalle.map((x) => x.nombre))}</div></> : <div>{vacio}</div>}
+                          {f.anteriores > 0.5 ? <><div className="imx-neg">{fmtPesos(f.anteriores)}</div><div className="imx-tsub" style={{ whiteSpace: "nowrap" }}>{mesesCortos(f.anterioresDetalle)}</div></> : <div>{vacio}</div>}
                           <button type="button" className="imx-mini" onClick={() => setVerAjustes(f)}>{f.ajustes ? "Ajustes" : "+ Ajuste"}</button>
                         </td>
                         <td title={tasaTitulo(f)} style={{ color: "#5f8020", fontWeight: 600, cursor: "help" }}>{f.ivaSuma > 0.5 ? fmtPesos(f.ivaSuma) : vacio}</td>

@@ -33,6 +33,7 @@
   categoría, reimportar no duplica. El pendiente de cada uno = "Meses anteriores" + "Falta este mes" = cruce aparte CSV contra Compras.
   Snapshot: CC de clientes y proveedores, compras y pedidos idénticos (solo cambió una factura emitida por la oficina en ese rato).
   El Excel de reclamo por proveedor queda en `diseno-caja/` (no se commitea).
+  Los meses adeudados se muestran abreviados en un renglón ("Ago, Sep, Oct, Nov"), en Facturas recibidas y en el Resumen.
   **Pendiente / a saber:** (1) El Resumen de abril a noviembre tiene como recibidas SOLO las de esos proveedores: el IVA compras y el "a pagar"
   de esos meses están incompletos hasta importar el archivo completo de ARCA. (2) Si se corre la fecha de inicio más atrás, hay que importar
   las facturas de esos meses. (3) En la

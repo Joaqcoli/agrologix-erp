@@ -17,7 +17,7 @@ import { RecibidasTab, useProveedoresMes } from "./recibidas";
 import { ConfirmarDialog } from "./confirmar-dialog";
 import { RetencionesTab } from "./retenciones";
 import { EscanerDialog } from "./escaner";
-import { listaY } from "./comun";
+import { mesesCortos } from "./comun";
 
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
@@ -301,7 +301,7 @@ export default function ImpuestosPage() {
                         <td>{f.compradoMes ? fmtPesos(f.compradoMes) : vacio}</td>
                         <td>{f.facturadoMes ? fmtPesos(f.facturadoMes) : vacio}</td>
                         <td style={{ color: f.faltaMes > 0.5 ? "#b0553f" : undefined }}>{f.faltaMes > 0.5 ? fmtPesos(f.faltaMes) : vacio}</td>
-                        <td>{f.anteriores > 0.5 ? <><div className="imx-neg">{fmtPesos(f.anteriores)}</div><div className="imx-tsub">{listaY(f.anterioresDetalle.map((x) => x.nombre))}</div></> : vacio}</td>
+                        <td>{f.anteriores > 0.5 ? <><div className="imx-neg">{fmtPesos(f.anteriores)}</div><div className="imx-tsub" style={{ whiteSpace: "nowrap" }}>{mesesCortos(f.anterioresDetalle)}</div></> : vacio}</td>
                         <td className="b" style={{ color: "#b0553f" }}>{fmtPesos(f.totalReclamar)}</td>
                         <td style={{ color: "#5f8020", fontWeight: 600 }}>{fmtPesos(f.ivaSuma)}</td>
                       </tr>

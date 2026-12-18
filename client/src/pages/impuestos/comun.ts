@@ -54,8 +54,8 @@ export const tasaTitulo = (f: Pick<FilaProveedor, "tasa" | "tasaFuente" | "tasaC
     ? `Estimado con ${fmtPct(f.tasa)} del total: el IVA de sus ${f.tasaComprobantes} comprobante${f.tasaComprobantes === 1 ? "" : "s"} A de los últimos 6 meses`
     : `Estimado con ${fmtPct(f.tasa)} del total (10,5% incluido): no hay facturas A suyas en los últimos 6 meses`;
 
-/** Lista "noviembre y diciembre" */
-export const listaY = (xs: string[]) => (xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " y " + xs[xs.length - 1]);
+/** Meses adeudados en un renglón: "Ago, Sep, Oct" (los ajustes a mano van como "Ajustes") */
+export const mesesCortos = (xs: { mes: string }[]) => xs.map((x) => (/^\d{4}-\d{2}$/.test(x.mes) ? MESES[Number(x.mes.slice(5)) - 1].slice(0, 3) : "Ajustes")).join(", ");
 
 /** "1.210,50", "1210,5" o "1210.50" → 1210.5 */
 export const montoNum = (s: string) => Number(String(s).replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
