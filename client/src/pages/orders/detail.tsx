@@ -603,7 +603,7 @@ function ItemRow({
               ${fmtInt(calc.effectiveCostPerUnit)}
             </span>
             {calc.hasOverride && (
-              <Badge variant="outline" className="text-[8px] py-0 px-1 ml-1 text-orange-600 border-orange-300">Manual</Badge>
+              <Badge variant="outline" className="text-[8px] py-0 px-1 ml-1 text-orange-600 border-orange-300">{calc.item.costoSinStock ? "Manual · sin stock" : "Manual"}</Badge>
             )}
           </>
         )}
@@ -847,6 +847,9 @@ export default function OrderDetailPage({ id }: { id: number }) {
   type BonifItem = { itemId: number; productName: string; patch: { itemId: number; data: Record<string, any> } };
   type BonifState = { queue: BonifItem[]; resolved: { itemId: number; data: Record<string, any> }[]; others: { itemId: number; data: Record<string, any> }[] } | null;
   const [bonifState, setBonifState] = useState<BonifState>(null);
+  // Costo manual (18/12): por cada línea con costo tipeado se pregunta si se deja sin modificar stock
+  type ItemPatch = { itemId: number; data: Record<string, any> };
+  const [costoManual, setCostoManual] = useState<{ queue: { itemId: number; name: string; cost: string; unit: string }[]; patches: ItemPatch[]; calcs: CalcItem[] } | null>(null);
   const [stockIssueState, setStockIssueState] = useState<StockIssueState>(null);
   const [isApproving, setIsApproving] = useState(false);
   // Remito num inline edit
@@ -941,6 +944,7 @@ export default function OrderDetailPage({ id }: { id: number }) {
               unit: patch.unit ?? item.unit,
               pricePerUnit: patch.pricePerUnit !== undefined ? patch.pricePerUnit : item.pricePerUnit,
               overrideCostPerUnit: patch.overrideCostPerUnit !== undefined ? patch.overrideCostPerUnit : item.overrideCostPerUnit,
+              costoSinStock: patch.costoSinStock !== undefined ? patch.costoSinStock : item.costoSinStock,
               productId: patch.productId !== undefined ? patch.productId : item.productId,
             };
           }),
@@ -1190,6 +1194,34 @@ export default function OrderDetailPage({ id }: { id: number }) {
       return;
     }
 
+    // Costo tipeado a mano en un borrador: ¿dejarlo sin modificar stock? (en aprobados el stock ya se descontó)
+    const manuales = order?.status !== "draft" ? [] : patches.flatMap((p) => {
+      const c = calcs.find((x) => x.id === p.itemId);
+      const d = drafts[p.itemId];
+      if (p.data.overrideCostPerUnit == null || !c || !d?.productId || c.bolsaType) return [];
+      const nombre = d.productId === c.item.productId ? c.name : (allProducts.find((x) => x.id === d.productId)?.name ?? c.name);
+      return [{ itemId: p.itemId, name: nombre, cost: p.data.overrideCostPerUnit as string, unit: d.unit }];
+    });
+    if (manuales.length > 0) {
+      setCostoManual({ queue: manuales, patches, calcs });
+      return;
+    }
+    guardarPatches(patches, calcs);
+  };
+
+  const handleCostoManualAnswer = (sinStock: boolean) => {
+    if (!costoManual) return;
+    const [actual, ...resto] = costoManual.queue;
+    const patches = costoManual.patches.map((p) => p.itemId === actual.itemId ? { ...p, data: { ...p.data, costoSinStock: sinStock } } : p);
+    if (resto.length > 0) {
+      setCostoManual({ ...costoManual, queue: resto, patches });
+      return;
+    }
+    setCostoManual(null);
+    guardarPatches(patches, costoManual.calcs);
+  };
+
+  const guardarPatches = (patches: ItemPatch[], calcs: CalcItem[]) => {
     // If any patch sets price to $0, ask per-line: bonification?
     const zeroPriceItems = patches.filter((p) => {
       const price = p.data.pricePerUnit;
@@ -2042,6 +2074,32 @@ export default function OrderDetailPage({ id }: { id: number }) {
           </AlertDialog>
         );
       })()}
+
+      {/* Costo manual: ¿sin modificar stock? — por línea */}
+      <AlertDialog open={!!costoManual} onOpenChange={(o) => !o && setCostoManual(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Costo manual — {costoManual?.queue[0]?.name}</AlertDialogTitle>
+            <AlertDialogDescription>
+              ¿Dejar el costo manual de ${fmt(parseFloat(costoManual?.queue[0]?.cost ?? "0"), 0)} por {costoManual?.queue[0]?.unit} sin modificar stock?
+              {costoManual && costoManual.queue.length > 1 && (
+                <span className="block mt-1 text-xs text-muted-foreground">
+                  ({costoManual.queue.length} líneas por revisar)
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-costo-manual-cancelar">Cancelar</AlertDialogCancel>
+            <AlertDialogAction data-testid="button-costo-manual-no" className="bg-secondary text-secondary-foreground hover:bg-secondary/80" onClick={(e) => { e.preventDefault(); handleCostoManualAnswer(false); }}>
+              No, descontar stock
+            </AlertDialogAction>
+            <AlertDialogAction data-testid="button-costo-manual-si" onClick={(e) => { e.preventDefault(); handleCostoManualAnswer(true); }}>
+              Sí, sin modificar stock
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Bonification dialog — price $0, per item, sequential */}
       <AlertDialog open={!!(bonifState && bonifState.queue.length > 0)} onOpenChange={(o) => !o && setBonifState(null)}>

@@ -1319,6 +1319,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         productId: z.number().nullable().optional(),
         pricePerUnit: z.string().nullable().optional(),
         overrideCostPerUnit: z.string().nullable().optional(),
+        costoSinStock: z.boolean().optional(), // 18/12: dejar el costo manual sin modificar stock (solo borradores)
         bolsaType: z.string().nullable().optional(),
         isBonification: z.boolean().optional(),
         aliasNombre: z.string().nullable().optional(),

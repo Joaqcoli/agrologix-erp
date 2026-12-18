@@ -1116,6 +1116,8 @@ export async function runNcMigrations() {
     `ALTER TABLE orders ADD COLUMN IF NOT EXISTS orden_entrega integer`,
     // 26/11/2026 IVA por pedido (NULL = según el cliente)
     `ALTER TABLE orders ADD COLUMN IF NOT EXISTS iva_override boolean`,
+    // 18/12/2026 costo manual "sin modificar stock"
+    `ALTER TABLE order_items ADD COLUMN IF NOT EXISTS costo_sin_stock boolean NOT NULL DEFAULT false`,
     `CREATE TABLE IF NOT EXISTS recorrido_salidas (id serial PRIMARY KEY, fecha date NOT NULL, camioneta_id integer NOT NULL REFERENCES camionetas(id) ON DELETE CASCADE, recorrido integer NOT NULL, salida text, UNIQUE (fecha, camioneta_id, recorrido))`,
   ]) await m("Recorridos: " + stmt.replace(/\s+/g, " ").slice(0, 90), sql.raw(stmt));
 

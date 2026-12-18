@@ -2,7 +2,7 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-18 (Impuestos: lo que falta que facture cada proveedor desde su fecha de inicio).
+> Última actualización: 2026-12-18 (costo manual en pedidos "sin modificar stock").
 
 ## Último trabajo (sep–oct 2026)
   17-dic **Validación de fechas en cobros y pagos a proveedores** (`errorFechaPago` en `server/routes.ts`).
@@ -21,6 +21,14 @@
   "2026-02-31", "2019-12-31", "2028-01-01", con hora y vacía → 400 en el alta de cobro; "2028-04-30" → 400 en pago a
   proveedor (no se creó nada); "2026-12-17" → 200; editarlo a "0172-09-26" → 400 y a "2026-12-16" → 200; borrado. Pagos y
   pagos a proveedores 849 / 1141 antes y después; snapshot idéntico.
+  18-dic **Costo manual "sin modificar stock" en pedidos** (mercadería comprada aparte para ese pedido, en efectivo, sin cargar en Compras).
+  Al guardar un costo tipeado en un pedido en borrador pregunta "¿Dejar el costo manual de $X sin modificar stock?" (una vez por línea):
+  - **Sí** → `order_items.costo_sin_stock` = true: ese costo queda en la línea, no descuenta stock, no genera movimientos ni rinde y al aprobar
+    no pregunta. Se ve "Manual · sin stock". Cambiar cantidad o borrar la línea/pedido ya aprobado tampoco toca stock.
+  - **No** → como siempre: queda el costo manual, descuenta stock y, si no alcanza, al aprobar pregunta costo $0 / rinde / prorrateo.
+  Borrar el costo quita la marca. En pedidos ya aprobados no pregunta (el stock ya se descontó). Las líneas viejas no cambian.
+  Probado con el código real en una transacción deshecha (crear, aprobar, editar, borrar) y en pantalla (PC y celular).
+  **Verifica Joaquín:** cargar un costo a mano en un pedido, poner "Sí", aprobar y ver que el stock de ese producto no cambió.
   18-dic **Impuestos: lo que falta que facture cada proveedor, desde su propia fecha de inicio.**
   - `suppliers.facturar_desde` (texto AAAA-MM-DD, default 2026-04-01). Compras y facturas anteriores no cuentan para ese proveedor.
     Se cambia en la fila del proveedor ("Desde dd/mm/aaaa"); mínimo 01/04/2026 (antes faltan compras cargadas).

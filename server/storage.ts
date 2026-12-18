@@ -1823,7 +1823,7 @@ export const storage = {
       // Revert stock impact for approved orders
       if (order.status === "approved") {
         for (const item of items) {
-          if (!item.productId) continue;
+          if (!item.productId || item.costoSinStock) continue; // costo manual sin stock: nunca descontó
           const oiCanonical = dbEnumToCanonical(item.unit as string);
           const qty = Number(item.quantity);
 
@@ -1892,6 +1892,7 @@ export const storage = {
       productId?: number | null;
       pricePerUnit?: string | null;
       overrideCostPerUnit?: string | null;
+      costoSinStock?: boolean;
       bolsaType?: string | null;
       isBonification?: boolean;
       aliasNombre?: string | null;
@@ -1918,7 +1919,7 @@ export const storage = {
         patch.productId !== undefined;
 
       // STEP 1: Revert old stock contribution for approved orders
-      if (isApproved && hasStructuralChange && item.productId) {
+      if (isApproved && hasStructuralChange && item.productId && !item.costoSinStock) {
         const oldCanonical = dbEnumToCanonical(item.unit as string);
         const oldQty = Number(item.quantity);
 
@@ -2040,6 +2041,11 @@ export const storage = {
       else if (precioReResuelto !== undefined) updateData.pricePerUnit = precioReResuelto;
       else if (bolsaAutoPrice !== null) updateData.pricePerUnit = bolsaAutoPrice.toFixed(2);
       if (patch.overrideCostPerUnit !== undefined) updateData.overrideCostPerUnit = patch.overrideCostPerUnit;
+      // 18/12: "sin modificar stock" va siempre atado a un costo manual; si cambia o se borra el costo, se decide de nuevo.
+      // En aprobados no se toca: la marca dice si esa línea descontó stock o no.
+      if (!isApproved && (patch.overrideCostPerUnit !== undefined || patch.costoSinStock !== undefined)) {
+        updateData.costoSinStock = patch.costoSinStock === true && overrideVal !== null;
+      }
       if (newCostPerUnit !== undefined) updateData.costPerUnit = newCostPerUnit;
       if (margin !== null) updateData.margin = margin.toFixed(4);
       if (patch.bolsaType !== undefined) updateData.bolsaType = patch.bolsaType;
@@ -2135,7 +2141,7 @@ export const storage = {
       }
 
       // STEP 3: Apply new stock deduction for approved orders
-      if (isApproved && hasStructuralChange && newProductId) {
+      if (isApproved && hasStructuralChange && newProductId && !item.costoSinStock) {
         const newCanonical = dbEnumToCanonical(newUnit);
 
         const [newBaseUnitPu] = await tx.select().from(productUnits)
@@ -2266,7 +2272,7 @@ export const storage = {
       const isApproved = order.status === "approved";
       const hasBolsaType = !!(item as any).bolsaType;
 
-      if (isApproved && item.productId && !hasBolsaType) {
+      if (isApproved && item.productId && !hasBolsaType && !item.costoSinStock) {
         const oldCanonical = dbEnumToCanonical(item.unit as string);
         const oldQty = Number(item.quantity);
         const [oldBaseUnitPu] = await tx.select().from(productUnits)
@@ -2474,6 +2480,15 @@ export const storage = {
 
         const product = prodMap.get(item.productId);
         if (!product) continue;
+
+        // 18/12: costo manual "sin modificar stock": queda ese costo, sin movimientos ni descuento. El precio sí va al historial.
+        if (item.costoSinStock && item.overrideCostPerUnit !== null) {
+          const costo = item.overrideCostPerUnit as string;
+          const precio = parseFloat(item.pricePerUnit as string ?? "0");
+          itemUpdates.push({ id: item.id, cost: costo, margin: precio > 0 ? ((precio - parseFloat(costo)) / precio).toFixed(4) : null });
+          for (const cid of [order.customerId, ...groupPeerIds]) precios.push({ customerId: cid, productId: item.productId, pricePerUnit: item.pricePerUnit as string, unit: item.unit as string, orderId: id });
+          continue;
+        }
         const rows: any[] = ctx.pus.get(item.productId) ?? [];
 
         // Fila de unidad base (modelo nuevo). Prioridad: (1) tiene stock, (2) exact match, (3) más stock.
@@ -3148,6 +3163,7 @@ export const storage = {
     for (const item of order.items) {
       if (!item.productId) continue;
       if (['bolsa', 'bolsa_propia'].includes((item as any).bolsaType)) continue;
+      if (item.costoSinStock && item.overrideCostPerUnit !== null) continue; // costo manual sin modificar stock
 
       const qty = parseFloat(item.quantity as string);
       const oiCanonical = dbEnumToCanonical(item.unit as string);

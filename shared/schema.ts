@@ -235,6 +235,9 @@ export const orderItems = pgTable("order_items", {
   // 25/11/2026: la línea nació como duda del bot y nadie le cambió cantidad/unidad/producto (aunque la hayan
   // "confirmado"). El galpón ve "pidió: <texto del cliente>" debajo de la línea y aplica su criterio.
   dudaBot: boolean("duda_bot").default(false),
+  // 18/12/2026: costo manual "sin modificar stock" (mercadería comprada aparte para ese pedido). La línea no descuenta ni
+  // devuelve stock y al aprobar no pregunta por rinde. Solo vale junto con override_cost_per_unit.
+  costoSinStock: boolean("costo_sin_stock").notNull().default(false),
 });
 
 // ─── Log de interpretación IA en Carga Pedido (A-04) ────────────────────────────
