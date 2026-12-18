@@ -17,6 +17,10 @@
   deuda de clientes del Dashboard no cambió. Pago 1270 de 0172-09-26 a 2026-08-04 (día de la transferencia que pagó el
   resto de ese remito): saldo $0 de agosto a diciembre, antes y después. Snapshot general antes/después: idéntico.
   También: borrados de Storage y de `impuestos_archivos` los 2 certificados de prueba del Bloque C (filas 1 y 2).
+  Commit 06f6f6a. **Verificado en producción** (usuario de verificación, desactivado; cliente PRUEBA): "17/12/2026",
+  "2026-02-31", "2019-12-31", "2028-01-01", con hora y vacía → 400 en el alta de cobro; "2028-04-30" → 400 en pago a
+  proveedor (no se creó nada); "2026-12-17" → 200; editarlo a "0172-09-26" → 400 y a "2026-12-16" → 200; borrado. Pagos y
+  pagos a proveedores 849 / 1141 antes y después; snapshot idéntico.
   17-dic **Módulo Impuestos — Bloque C** (pestaña "Retenciones").
   Pantalla como la maqueta v4: total del mes y una columna por impuesto con "de qué descuenta" (IVA baja el IVA del mes;
   Ganancias a cuenta de Ganancias; IIBB y SIRTAC a cuenta de Ingresos Brutos; "sin especificar" aparte), zona para
