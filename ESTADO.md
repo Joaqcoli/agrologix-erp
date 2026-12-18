@@ -2,9 +2,21 @@
 
 > Archivo vivo. Claude Code lo actualiza al cerrar cada tarea (y lo commitea con el cambio).
 > Para retomar en un chat nuevo: pegá este archivo como primer mensaje.
-> Última actualización: 2026-12-17 (módulo Impuestos, Bloque C: retenciones, carga de certificados en PDF y PDF del mes).
+> Última actualización: 2026-12-17 (validación de fechas en cobros y pagos a proveedores; corrección de 2 fechas de cobros).
 
 ## Último trabajo (sep–oct 2026)
+  17-dic **Validación de fechas en cobros y pagos a proveedores** (`errorFechaPago` en `server/routes.ts`).
+  `POST /api/payments`, `PATCH /api/payments/:id` y `POST /api/ap/payments` rechazan con 400 cualquier fecha que no sea
+  AAAA-MM-DD, un día que no existe o un año fuera de 2020 a (año actual + 1). Los pagos a proveedores no tienen edición.
+  Diagnóstico previo (solo lectura): 0 cobros y 0 pagos a proveedores con formato malo; 2 cobros con año imposible.
+  **Datos corregidos (decisión de Joaquín, con dry-run en una transacción deshecha y después `PATCH /api/payments/:id`
+  con el usuario de verificación; mismos monto, método, notas e imputaciones):**
+  pago 623 de 2028-04-30 a 2026-04-30: no figuraba en la CC mensual porque la fecha era de 2028, pero sí descontaba en
+  los remitos pendientes y en la deuda del Dashboard (no filtran por fecha). Ahora el saldo de diciembre de ese cliente
+  bajó exactamente $298.420 y coincide con sus pendientes ($3.801.490, el remito histórico de marzo sigue pagado); la
+  deuda de clientes del Dashboard no cambió. Pago 1270 de 0172-09-26 a 2026-08-04 (día de la transferencia que pagó el
+  resto de ese remito): saldo $0 de agosto a diciembre, antes y después. Snapshot general antes/después: idéntico.
+  También: borrados de Storage y de `impuestos_archivos` los 2 certificados de prueba del Bloque C (filas 1 y 2).
   17-dic **Módulo Impuestos — Bloque C** (pestaña "Retenciones").
   Pantalla como la maqueta v4: total del mes y una columna por impuesto con "de qué descuenta" (IVA baja el IVA del mes;
   Ganancias a cuenta de Ganancias; IIBB y SIRTAC a cuenta de Ingresos Brutos; "sin especificar" aparte), zona para
@@ -719,10 +731,10 @@
 - **Auditoría (no críticos)**: M8 schema drift (`obligacion_pagos` solo en migrate.ts) · M5 timing async ·
   C2 ledger mezcla kg y bultos · menores (storage.ts ~5.7k líneas, bundle sin code-splitting, `/debug`, console.logs).
 - Cambiar contraseñas por defecto de admin y Juan; no hay "cambiar contraseña" en la UI.
-- `POST /api/payments` acepta cualquier texto como fecha (no valida YYYY-MM-DD). Las pantallas mandan bien la fecha;
-  visto el 17-dic al verificar Impuestos, Bloque C. No se tocó.
 
 ## Verificaciones manuales (las hace Joaquín)
+- (17-dic fechas) En la CC del cliente del pago 623, el saldo de diciembre tiene que coincidir con la suma de sus remitos
+  pendientes; el cobro de $298.420 aparece en abril. Cargar un cobro y un pago a proveedor normales para ver que no los frene.
 - (17-dic Impuestos, Bloque C) Impuestos → "Retenciones": arrastrar el PDF de un certificado real que todavía no esté
   cargado, revisar lo leído (cliente, impuesto, número, monto) y guardar; ver que baje la CC de ese cliente y aparezca con
   "PDF". Si la retención ya estaba cargada a mano en la CC, tiene que ofrecer "Es esta: vincular PDF". En una retención

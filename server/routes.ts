@@ -79,6 +79,19 @@ function requireGalpon(req: Request, res: Response, next: NextFunction) {
 // use solo requireAuth → caja/costos/proveedores/bancos nunca salen para ese rol).
 // Roles SIN entrada (admin) = acceso total. Para sumar un rol o cambiar permisos,
 // editar SOLO este mapa.
+// 17/12/2026: fecha de cobros y pagos a proveedores. Había pagos guardados con años imposibles (0172, 2028) que la CC
+// mensual no contaba pero los pendientes sí. Exige AAAA-MM-DD, día que exista y año entre 2020 y el año siguiente.
+export function errorFechaPago(fecha: unknown): string | null {
+  const s = String(fecha ?? "");
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return `Fecha inválida ("${s}"): tiene que ser AAAA-MM-DD`;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return `Fecha inválida (${s}): ese día no existe`;
+  const anioAR = Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric" }).format(new Date()));
+  if (y < 2020 || y > anioAR + 1) return `Fecha fuera de rango (${s}): el año tiene que estar entre 2020 y ${anioAR + 1}`;
+  return null;
+}
+
 export const ROLE_API_WHITELIST: Record<string, string[]> = {
   galpon:   ["/api/galpon/", "/api/auth/"],
   vendedor: ["/api/vendedor/", "/api/auth/"],
@@ -1934,6 +1947,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post("/api/payments", requireAuth, async (req, res) => {
     try {
       const data = insertPaymentSchema.parse(req.body);
+      const errFecha = errorFechaPago(data.date);
+      if (errFecha) return res.status(400).json({ error: errFecha });
       const orderIds: number[] = Array.isArray(req.body.orderIds)
         ? (req.body.orderIds as unknown[]).map(Number).filter((n) => !isNaN(n))
         : [];
@@ -2137,6 +2152,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { date, amount, method, notes } = req.body;
       if (!date || !amount || !method) return res.status(400).json({ error: "date, amount and method required" });
+      const errFecha = errorFechaPago(date);
+      if (errFecha) return res.status(400).json({ error: errFecha });
       const updated = await storage.updatePayment(Number(req.params.id), { date, amount: String(amount), method, notes: notes ?? null });
       return res.json(updated);
     } catch (e: any) {
@@ -2326,6 +2343,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post("/api/ap/payments", requireAuth, async (req, res) => {
     try {
       const data = insertSupplierPaymentSchema.parse(req.body);
+      const errFecha = errorFechaPago(data.date);
+      if (errFecha) return res.status(400).json({ error: errFecha });
       // Endoso de cheque de cartera: si no se cargó nota, auto-describir el pago con el
       // cheque endosado (contraparte + Nº) para poder identificarlo en la CC del proveedor.
       const chequeInfo0 = req.body.chequeInfo as { tipo?: string; chequeCarteraId?: number } | undefined;
