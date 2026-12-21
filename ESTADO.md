@@ -21,6 +21,12 @@
   "2026-02-31", "2019-12-31", "2028-01-01", con hora y vacía → 400 en el alta de cobro; "2028-04-30" → 400 en pago a
   proveedor (no se creó nada); "2026-12-17" → 200; editarlo a "0172-09-26" → 400 y a "2026-12-16" → 200; borrado. Pagos y
   pagos a proveedores 849 / 1141 antes y después; snapshot idéntico.
+  21-dic **Datos: 5 pedidos del 21/12 aprobados sin confirmar por el galpón volvieron a borrador** (pedido de Joaquín), para que el
+  encargado los corrija y confirme. Se devolvió el stock de cada movimiento "out" a la fila que habría elegido la aprobación (con stock →
+  unidad del pedido → más stock), se borraron sus 58 movimientos (incluidos los rinde) y los 5 remitos internos; quedan precios, líneas y
+  `remito_num`. Prueba en transacción deshecha antes. Snapshot: solo bajó la CC de esos 5 clientes, exactamente el total de cada pedido;
+  líneas de pedido, CC proveedores, compras, facturas y comisiones idénticas. Los 7 confirmados por el galpón siguen aprobados.
+  **Joaquín:** volver a aprobarlos cuando el galpón los confirme (recién ahí vuelven a la CC y descuentan stock).
   18-dic **Costo manual "sin modificar stock" en pedidos** (mercadería comprada aparte para ese pedido, en efectivo, sin cargar en Compras).
   Al guardar un costo tipeado en un pedido en borrador pregunta "¿Dejar el costo manual de $X sin modificar stock?" (una vez por línea):
   - **Sí** → `order_items.costo_sin_stock` = true: ese costo queda en la línea, no descuenta stock, no genera movimientos ni rinde y al aprobar
