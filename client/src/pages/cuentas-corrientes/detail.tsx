@@ -299,7 +299,10 @@ type CCDetail = {
 
 type PendingOrder = { id: number; folio: string; remitoNum: number | null; total: string; paidAmount: string; orderDate: string; invoiceNumber?: string | null; customerId?: number };
 // 15/12/2026: nota de débito (suma en la CC) o de crédito (resta). pendiente: ND positivo, NC negativo (a favor).
-type NotaCC = { id: number; customerId: number; customerName: string; tipo: "ND" | "NC"; fecha: string; numero: string; concepto: string | null; total: number; aplicado: number; pendiente: number };
+type NotaCC = { id: number; customerId: number; customerName: string; tipo: "ND" | "NC"; fecha: string; fechaImputacion?: string | null; numero: string; concepto: string | null; total: number; aplicado: number; pendiente: number };
+const MESES_NOTA = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+// 22/12: si la nota suma en otro mes que el de su fecha, se aclara ("suma en octubre")
+const sumaEnMes = (n: NotaCC) => n.fechaImputacion && n.fechaImputacion.slice(0, 7) !== n.fecha.slice(0, 7) ? `suma en ${MESES_NOTA[Number(n.fechaImputacion.slice(5, 7)) - 1]}` : null;
 const notaLabel = (n: NotaCC) => `${n.tipo} ${n.numero}`;
 const fmtFechaCorta2 = (d: string) => new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 
@@ -2244,7 +2247,7 @@ export default function CCCustomerDetailPage({
                     return (
                       <tr key={n.id} className="border-b border-border/50">
                         <td className={`py-1.5 px-3 font-mono font-medium ${esNC ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400"}`}>{esNC ? "NC" : "ND"} {n.numero}</td>
-                        <td className="py-1.5 px-3">{fmtFechaCorta2(n.fecha)}</td>
+                        <td className="py-1.5 px-3">{fmtFechaCorta2(n.fecha)}{sumaEnMes(n) && <div className="text-[10px] text-muted-foreground">{sumaEnMes(n)}</div>}</td>
                         <td className="py-1.5 px-3 text-muted-foreground">{n.concepto ?? "—"}</td>
                         <td className="py-1.5 px-3 text-right">{esNC ? "−" : ""}${fmtInt(n.total)}</td>
                         <td className="py-1.5 px-3 text-right text-muted-foreground">{Math.abs(n.aplicado) >= 1 ? `$${fmtInt(Math.abs(n.aplicado))}` : "—"}</td>

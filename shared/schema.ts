@@ -1048,6 +1048,8 @@ export const ccNotas = pgTable("cc_notas", {
   customerId: integer("customer_id").notNull().references(() => customers.id),
   tipo: text("tipo").notNull(),                 // "ND" | "NC"
   fecha: text("fecha").notNull(),               // YYYY-MM-DD
+  // 22/12/2026: mes en el que suma en la CC si no es el de su fecha (ej. ND del 26/11 por IVA de pedidos de octubre). NULL = fecha.
+  fechaImputacion: text("fecha_imputacion"),
   numero: text("numero").notNull(),
   concepto: text("concepto"),
   total: numeric("total", { precision: 14, scale: 2 }).notNull(),

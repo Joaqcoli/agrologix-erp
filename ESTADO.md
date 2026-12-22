@@ -21,6 +21,12 @@
   "2026-02-31", "2019-12-31", "2028-01-01", con hora y vacía → 400 en el alta de cobro; "2028-04-30" → 400 en pago a
   proveedor (no se creó nada); "2026-12-17" → 200; editarlo a "0172-09-26" → 400 y a "2026-12-16" → 200; borrado. Pagos y
   pagos a proveedores 849 / 1141 antes y después; snapshot idéntico.
+  22-dic **Notas de débito/crédito: mes en que suman en la CC** (`cc_notas.fecha_imputacion`, NULL = su fecha). La nota conserva
+  su fecha legal pero la facturación de la CC la cuenta en el mes de imputación (`notasNetoPorCliente`); el detalle de la CC aclara
+  "suma en octubre". Dato: la ND del 26/11 por el IVA no facturado de los pedidos de octubre quedó imputada al 31/10 (pedido de
+  Joaquín). Efecto (probado antes en transacción deshecha): facturación de octubre $156.930.720 → $160.006.672, noviembre baja lo
+  mismo; saldo a fin de noviembre y saldo de hoy idénticos cliente por cliente; solo cambia el saldo a fin de octubre de ese cliente.
+  La ND de noviembre ya estaba en su mes. Las notas nuevas se cargan como siempre (sin campo de imputación en pantalla).
   21-dic **Datos: 5 pedidos del 21/12 aprobados sin confirmar por el galpón volvieron a borrador** (pedido de Joaquín), para que el
   encargado los corrija y confirme. Se devolvió el stock de cada movimiento "out" a la fila que habría elegido la aprobación (con stock →
   unidad del pedido → más stock), se borraron sus 58 movimientos (incluidos los rinde) y los 5 remitos internos; quedan precios, líneas y

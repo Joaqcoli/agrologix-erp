@@ -262,6 +262,7 @@ async function costForUnitDb(productId: number, unit: string, tx: any = db, igno
 
 export type NotaCC = {
   id: number; customerId: number; customerName: string; tipo: "ND" | "NC"; fecha: string; numero: string; concepto: string | null;
+  fechaImputacion: string | null; // 22/12: mes en que suma en la CC si no es el de su fecha (NULL = fecha)
   total: number;      // siempre positivo
   aplicado: number;   // suma de vínculos con signo (ND +, NC −)
   pendiente: number;  // (ND: +total, NC: −total) − aplicado
@@ -4072,7 +4073,7 @@ export const storage = {
   // y comisiones.cobranzasDeGrupos).
   async getNotasCC(customerId: number): Promise<NotaCC[]> {
     const rows = (await db.execute(drizzleSql`
-      SELECT n.id, n.customer_id AS "customerId", c.name AS "customerName", n.tipo, n.fecha, n.numero, n.concepto, n.total::numeric AS total,
+      SELECT n.id, n.customer_id AS "customerId", c.name AS "customerName", n.tipo, n.fecha, n.fecha_imputacion AS "fechaImputacion", n.numero, n.concepto, n.total::numeric AS total,
         COALESCE((SELECT SUM(l.amount_applied::numeric) FROM payment_nota_links l WHERE l.nota_id = n.id), 0) AS aplicado
       FROM cc_notas n JOIN customers c ON c.id = n.customer_id
       WHERE n.customer_id = ${customerId} OR c.parent_customer_id = ${customerId}
@@ -4081,7 +4082,7 @@ export const storage = {
       const signo = r.tipo === "NC" ? -1 : 1;
       const total = Number(r.total), aplicado = Number(r.aplicado);
       return { id: Number(r.id), customerId: Number(r.customerId), customerName: String(r.customerName), tipo: r.tipo === "NC" ? "NC" : "ND",
-        fecha: String(r.fecha), numero: String(r.numero), concepto: r.concepto ?? null, total, aplicado,
+        fecha: String(r.fecha), fechaImputacion: r.fechaImputacion ?? null, numero: String(r.numero), concepto: r.concepto ?? null, total, aplicado,
         pendiente: Math.round((signo * total - aplicado) * 100) / 100 };
     });
   },
@@ -4109,12 +4110,13 @@ export const storage = {
     }
   },
 
-  /** ND − NC por customer_id (sin consolidar sedes) en [from, to). Entra en "facturación" de los saldos. */
+  /** ND − NC por customer_id (sin consolidar sedes) en [from, to). Entra en "facturación" de los saldos.
+   *  22/12: el mes lo da fecha_imputacion si la tiene (la ND del 26/11 por el IVA de pedidos de octubre suma en octubre). */
   async notasNetoPorCliente(from?: string, to?: string): Promise<Map<number, number>> {
     const rows = (await db.execute(drizzleSql`
       SELECT customer_id AS "customerId", SUM(CASE WHEN tipo = 'NC' THEN -total::numeric ELSE total::numeric END) AS neto
       FROM cc_notas
-      WHERE (${from ?? null}::text IS NULL OR fecha >= ${from ?? null}) AND (${to ?? null}::text IS NULL OR fecha < ${to ?? null})
+      WHERE (${from ?? null}::text IS NULL OR COALESCE(fecha_imputacion, fecha) >= ${from ?? null}) AND (${to ?? null}::text IS NULL OR COALESCE(fecha_imputacion, fecha) < ${to ?? null})
       GROUP BY customer_id`)).rows as any[];
     return new Map(rows.map((r) => [Number(r.customerId), Number(r.neto ?? 0)]));
   },

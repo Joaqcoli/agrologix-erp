@@ -390,6 +390,7 @@ export async function runMigrations() {
   // 15/12/2026 notas de débito / crédito en la CC de clientes (comprobantes emitidos fuera del sistema).
   // ND suma a la CC, NC resta. Se cobran por vínculo explícito pago → nota (no entran en el FIFO).
   await m("CREATE TABLE IF NOT EXISTS cc_notas (id SERIAL PRIMARY KEY, customer_id INTEGER NOT NULL R", sql`CREATE TABLE IF NOT EXISTS cc_notas (id SERIAL PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), tipo TEXT NOT NULL, fecha TEXT NOT NULL, numero TEXT NOT NULL, concepto TEXT, total NUMERIC(14,2) NOT NULL, created_by INTEGER, created_at TIMESTAMP NOT NULL DEFAULT now())`);
+  await m("ALTER TABLE cc_notas ADD COLUMN IF NOT EXISTS fecha_imputacion text", sql`ALTER TABLE cc_notas ADD COLUMN IF NOT EXISTS fecha_imputacion text`);
   await m("CREATE TABLE IF NOT EXISTS payment_nota_links (id SERIAL PRIMARY KEY, payment_id INTEGER N", sql`CREATE TABLE IF NOT EXISTS payment_nota_links (id SERIAL PRIMARY KEY, payment_id INTEGER NOT NULL REFERENCES payments(id) ON DELETE CASCADE, nota_id INTEGER NOT NULL REFERENCES cc_notas(id) ON DELETE CASCADE, amount_applied NUMERIC(14,2) NOT NULL, UNIQUE (payment_id, nota_id))`);
 
   // Imputación pago→compra: el usuario elige a qué compras imputar un pago (espejo de payment_order_links).
